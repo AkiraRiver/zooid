@@ -3,17 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Claims;
 using System.Text;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Utilities;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Controllers;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Siphonophore.Stolon;
@@ -36,25 +33,23 @@ public sealed class LinkTranscodes
     /// <summary>Its action that makes and sends one segment.</summary>
     public const string SegmentAction = "GetHlsVideoSegment";
 
-    private const string UserIdClaim = "Jellyfin-UserId";
-
-    private readonly IActionDescriptorCollectionProvider _actions;
-    private readonly IActionInvokerFactory _invokers;
+    private readonly JellyfinActions _actions;
+    private readonly IMediaSourceManager _mediaSources;
     private readonly ITranscodeManager _transcodes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkTranscodes"/> class.
     /// </summary>
-    /// <param name="actions">Finds Jellyfin's HLS actions.</param>
-    /// <param name="invokers">Runs them.</param>
+    /// <param name="actions">Runs Jellyfin's HLS actions.</param>
+    /// <param name="mediaSources">Reads the item's tracks.</param>
     /// <param name="transcodes">Keeps and ends the transcodes they start.</param>
-    public LinkTranscodes(IActionDescriptorCollectionProvider actions, IActionInvokerFactory invokers, ITranscodeManager transcodes)
+    public LinkTranscodes(JellyfinActions actions, IMediaSourceManager mediaSources, ITranscodeManager transcodes)
     {
         ArgumentNullException.ThrowIfNull(actions);
-        ArgumentNullException.ThrowIfNull(invokers);
+        ArgumentNullException.ThrowIfNull(mediaSources);
         ArgumentNullException.ThrowIfNull(transcodes);
         _actions = actions;
-        _invokers = invokers;
+        _mediaSources = mediaSources;
         _transcodes = transcodes;
     }
 
@@ -170,20 +165,15 @@ public sealed class LinkTranscodes
     /// <summary>The device a transcode runs for, which is no device of this server's own.</summary>
     private static string DeviceFor(string session) => "zooid-transcode-" + session;
 
-    /// <summary>Runs one of Jellyfin's HLS actions as the answer to a request, and puts the request back as it was.</summary>
+    /// <summary>Runs one of Jellyfin's HLS actions as the answer to a request, or returns <c>false</c> when this server cannot.</summary>
     private async Task<bool> RunAsync(HttpContext context, string action, Guid itemId, string file, RouteValueDictionary values, string session, Guid? playsAs)
     {
-        var descriptor = _actions.ActionDescriptors.Items
-            .OfType<ControllerActionDescriptor>()
-            .FirstOrDefault(a => string.Equals(a.ControllerName, Controller, StringComparison.Ordinal) && string.Equals(a.ActionName, action, StringComparison.Ordinal));
-        if (descriptor is null || LinkTranscodeQuery.Pick(context.Request.Query) is not { } picked)
+        if (LinkTranscodeQuery.Pick(context.Request.Query) is not { } picked)
         {
             return false;
         }
 
         var item = itemId.ToString("N", CultureInfo.InvariantCulture);
-        values["controller"] = Controller;
-        values["action"] = action;
         values["itemId"] = item;
         var query = new Dictionary<string, string>(picked, StringComparer.OrdinalIgnoreCase)
         {
@@ -192,26 +182,25 @@ public sealed class LinkTranscodes
             ["PlaySessionId"] = session
         };
 
-        var request = context.Request;
-        var (path, queryString, user) = (request.Path, request.QueryString, context.User);
-        try
+        // The linking server names each track by its place inside the file.
+        foreach (var name in LinkTranscodeQuery.Tracks.Where(query.ContainsKey))
         {
-            request.Path = $"/Videos/{item}/{file}";
-            request.QueryString = new QueryString(LinkTranscodeQuery.Write(query));
-            context.User = new ClaimsPrincipal(playsAs is { } userId
-                ? new ClaimsIdentity(new[] { new Claim(UserIdClaim, userId.ToString("N", CultureInfo.InvariantCulture)) }, LinkPolicy.ClientName)
-                : new ClaimsIdentity());
-            if (_invokers.CreateInvoker(new ActionContext(context, new RouteData(values), descriptor)) is not { } invoker)
+            if (!int.TryParse(query[name], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var place))
             {
                 return false;
             }
 
-            await invoker.InvokeAsync().ConfigureAwait(false);
-            return true;
+            if (place >= 0)
+            {
+                if (LinkTracks.IndexAt(_mediaSources.GetMediaStreams(itemId), place) is not { } index)
+                {
+                    return false;
+                }
+
+                query[name] = index.ToString(CultureInfo.InvariantCulture);
+            }
         }
-        finally
-        {
-            (request.Path, request.QueryString, context.User) = (path, queryString, user);
-        }
+
+        return await _actions.RunAsync(context, Controller, action, values, $"/Videos/{item}/{file}", LinkTranscodeQuery.Write(query), playsAs).ConfigureAwait(false);
     }
 }

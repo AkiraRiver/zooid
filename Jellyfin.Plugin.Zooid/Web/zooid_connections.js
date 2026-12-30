@@ -1058,6 +1058,27 @@ export default function (view) {
         editor = handle;
     }
 
+    // testSpeed
+    // Measures a connection's latency and speed, and shows them on the button's status line.
+    //
+    // Inputs
+    // server [object]: The connection's entry.
+    // button [HTMLElement]: The button, which rests while the test runs.
+    // line [HTMLElement]: The status line.
+    function testSpeed(server, button, line) {
+        button.disabled = true;
+        shared.setStatus(line, tr('StatusTestingSpeed'), false, { timeout: 0, state: 'info' });
+        apiRequest('Hints/TestSpeed', 'POST', { ServerKey: server.Key }).then(function (result) {
+            var ok = !!result && result.Status === 200;
+            var text = ok
+                ? format('SpeedMeasured', result.LatencyMs, result.JitterMs, result.Mbps) + ' ' + result.Message
+                : (result && result.Message) || tr('ErrorSpeedTest');
+            shared.setStatus(line, text, !ok, { timeout: 0 });
+        }, function () {
+            shared.setStatus(line, tr('ErrorSpeedTest'), true, { timeout: 0 });
+        }).then(function () { button.disabled = false; });
+    }
+
     // buildEditor
     // Builds one connection's editor body and the reader of its values.
     //
@@ -1178,7 +1199,7 @@ export default function (view) {
             options: [{ value: 'Disabled', text: tr('Disabled') }, { value: 'Enabled', text: tr('OptionEnabled') }],
             value: server.LinkCompatibility === true ? 'Enabled' : 'Disabled'
         });
-        var transcoding = zooidModule.createCheckboxField({ label: tr('LabelTranscodeForLinks'), help: tr('HelpLinkTranscoding'), checked: server.LinkTranscoding === true });
+        var transcoding = zooidModule.createCheckboxField({ label: tr('LabelTranscodeForLinks'), help: tr('HelpLinkTranscoding'), checked: server.LinkTranscoding !== false });
         linkOnly.appendChild(transcoding.element);
         linkOnly.appendChild(honor.element);
         linkOnly.appendChild(compatibility.element);
@@ -1192,6 +1213,11 @@ export default function (view) {
         var privateNetwork = zooidModule.createCheckboxField({ label: tr('LabelAllowPrivateNetwork'), help: tr('HelpAllowPrivateNetwork'), checked: server.AllowPrivateNetwork !== false });
         addresses.content.appendChild(url.element);
         addresses.content.appendChild(privateNetwork.element);
+        // The test runs on this server, so a managed server's connections offer none.
+        if (!ctx.managed && server.Key) {
+            addresses.content.appendChild(actionButton(tr('ButtonTestSpeed'), function (button, line) { testSpeed(server, button, line); }).element);
+            addresses.content.appendChild(help(tr('HelpTestSpeed')));
+        }
         addresses.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderAlternativeUrls')));
         addresses.content.appendChild(help(tr('HelpAlternativeUrls')));
         var alternatives = zooidModule.createRepeater({

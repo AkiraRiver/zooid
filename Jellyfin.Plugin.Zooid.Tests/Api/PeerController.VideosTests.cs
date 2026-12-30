@@ -9,6 +9,7 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Links;
+using Jellyfin.Plugin.Zooid.Services.Peer;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -139,6 +140,84 @@ public sealed class PeerControllerVideosTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeActionResult>(other).StatusCode);
         Assert.IsType<EmptyResult>(again);
     }
+
+    /// <summary>
+    /// A subtitle and a font are named by their place in the file, are the allowed viewer's alone, and count as no stream.
+    /// True: the linking server gets the track its player asked for.
+    /// False: a film with a sound file beside it would send the wrong track, or a server refused the film would get its subtitles.
+    /// </summary>
+    /// <param name="linking">Whether the connection may link.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tracks_AreSentToAnAllowedServerOnly(bool linking)
+    {
+        (_peer.AllowLinking, _peer.LinkTranscoding) = (linking, false);
+
+        var (subtitle, text) = await AskSubtitle(2, "vtt");
+        var (font, face) = await Ask(async c => (ActionResult)await c.TrackAttachment(ItemId, 5, Viewer, Policy(), _hls.Tracks));
+
+        if (linking)
+        {
+            Assert.All(new[] { subtitle, font }, r => Assert.IsType<EmptyResult>(r));
+            Assert.Equal($"{ItemId:N}|{ItemId:N}|3|vtt|10|20|True|False", text);
+            Assert.Equal($"{ItemId:N}|{ItemId:N}|5", face);
+        }
+        else
+        {
+            Assert.All(new[] { subtitle, font }, r => Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeActionResult>(r).StatusCode));
+            Assert.Equal((string.Empty, string.Empty), (text, face));
+        }
+
+        Assert.Equal(0, _sessions.Count());
+    }
+
+    /// <summary>
+    /// A place that holds no subtitle, and a format that is none, are not found.
+    /// True: only a subtitle's name reaches Jellyfin's action.
+    /// False: a caller could ask Jellyfin for something else.
+    /// </summary>
+    /// <param name="place">The place.</param>
+    /// <param name="format">The format.</param>
+    [Theory]
+    [InlineData(-1, "vtt")]
+    [InlineData(0, "vtt")]
+    [InlineData(9, "vtt")]
+    [InlineData(2, "../x")]
+    public async Task Subtitle_ThatIsNone_IsNotFound(int place, string format)
+        => Assert.IsType<NotFoundResult>((await AskSubtitle(place, format)).Result);
+
+    /// <summary>
+    /// The speed test sends as many bytes as asked, within its limit, to a connected server only.
+    /// True: a friend's server can measure the way here.
+    /// False: a stranger could have this server send, or one call could ask for bytes without end.
+    /// </summary>
+    /// <param name="bytes">How many bytes are asked for.</param>
+    /// <param name="signed">Whether the call is signed.</param>
+    /// <param name="status">The refusal's status, or 0 when it is sent.</param>
+    [Theory]
+    [InlineData(100_000, true, 0)]
+    [InlineData(0, true, 400)]
+    [InlineData(PeerSpeedSource.MaxBytes + 1, true, 400)]
+    [InlineData(100_000, false, 403)]
+    public async Task Speed_SendsWhatIsAskedWithinItsLimit(int bytes, bool signed, int status)
+    {
+        long? sent = null;
+        var (result, _) = await Ask(
+            async c =>
+            {
+                var answer = (ActionResult)await c.Speed(bytes, new PeerSpeedSource());
+                sent = c.Response.Body.Length;
+                return answer;
+            },
+            signed ? ControllerTestHarness.PeerId : null);
+
+        Assert.Equal(status == 0 ? bytes : 0, sent);
+        Assert.Equal(status, (result as IStatusCodeActionResult)?.StatusCode ?? 0);
+    }
+
+    private Task<(ActionResult Result, string Body)> AskSubtitle(int place, string format)
+        => Ask(async c => (ActionResult)await c.TrackSubtitle(ItemId, place, format, Viewer, 10, 20, true, false, Policy(), _hls.Tracks));
 
     private LinkPolicy Policy()
         => new(_harness.Library, _harness.UserManager, new CatalogService(_harness.Library, InterfaceStub.Create<MediaBrowser.Controller.Dto.IDtoService>().Proxy, _harness.UserManager, _harness.Config), _sessions);

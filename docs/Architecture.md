@@ -206,7 +206,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | Controller | Route | Caller | Serves |
 | :--- | :--- | :--- | :--- |
 | `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, vouches, media segments, stamps |
-| `PeerController.Videos` | `/zooid/peer/videos` | Signed | The playlist and segments of a transcode this server runs for a link |
+| `PeerController.Videos` | `/zooid/peer/videos` | Signed | The playlist and segments of a transcode this server runs for a link, the subtitles and fonts inside a file, and the speed test |
 | `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, link details, link images, this server's links, removals, copies |
 | `ZooidCatalogController` | `/zooid/catalog` | Signed | The offered libraries and a page of their items |
 | `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
@@ -217,7 +217,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `ZooidManageController` | `/zooid/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
 | `ManagedController` | `/zooid/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
-| `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, and stamp lookups |
+| `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, the speed test, and stamp lookups |
 | `ConfigurationController` | `/zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
 
 A signed controller carries `[AllowAnonymous]`, since the signature stands in for a Jellyfin sign in. An operator route needs `[Authorize(Policy = "RequiresElevation")]`.
@@ -334,8 +334,11 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/vid
 | Allow the stream for a short time | `LinkGrants` |
 | Serve the address in the `.strm` | `LinkController`, which accepts only this server's own requests |
 | Stream the bytes | `LinkStreamer`, from the link cache or `GET /zooid/peer/stream/{itemid}` |
-| Hand a transcode to the source | `LinkPlaybackFilter`, `LinkTranscoder`, `LinkSegmentResult`, with `LinkTranscodeQuery` and `LinkTranscodePlaylist` choosing what crosses |
-| Transcode on the source | `PeerController.Videos`, then `LinkTranscodes`, which runs Jellyfin's own HLS actions inside the signed request as the **Plays as** user |
+| Hand a transcode to the source | `LinkPlaybackFilter`, `LinkTranscoder`, `LinkRelayResult`, with `LinkTranscodeQuery`, `LinkTranscodePlaylist`, and `LinkTracks` choosing what crosses |
+| Transcode on the source | `PeerController.Videos`, then `LinkTranscodes`, which runs Jellyfin's own HLS actions inside the signed request as the **Plays as** user, through `JellyfinActions` |
+| Take subtitles and fonts from the source | `LinkPlaybackFilter`, `LinkTrackReader`, then `LinkTrackFiles` on the source, which runs Jellyfin's own actions the same way |
+| Start a play with no metadata refresh and no probe | `LinkMediaSourceProxy`, which stands in front of Jellyfin's `IMediaSourceManager`, with `LinkPlayInfo` |
+| Measure a connection | `PeerSpeedTest`, then `PeerSpeedSource` on the other server |
 | Send a link's file for Jellyfin's **Download** | `LinkPlaybackFilter`, `LinkStreamResult`, `LinkStreamer` |
 | Check the connection and enforce limits on the source | `LinkPolicy`, `LinkSessions`, and Stolon's `ThrottledReadStream` |
 | Show playback on the source, with no controls | `LinkPlaybackReporter` through `POST /zooid/peer/playback`, then `LinkPlaybackSessions`, `LinkSessionController`, and `LinkSessionSweeper` |

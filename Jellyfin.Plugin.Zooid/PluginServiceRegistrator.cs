@@ -33,6 +33,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(serviceCollection, TimeProvider.System);
 
         serviceCollection.AddActivityLogger();
+        Services.Links.LinkMediaSourceProxy.Register(serviceCollection);
 
         serviceCollection.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(o => o.Filters.AddService<Services.Links.LinkPlaybackFilter>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Links.LinkProbe>());

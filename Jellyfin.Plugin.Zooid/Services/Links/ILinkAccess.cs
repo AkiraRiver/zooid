@@ -45,4 +45,11 @@ public interface ILinkAccess
     /// <param name="serverKey">The key of the server entry.</param>
     /// <returns><c>true</c> when the server transcodes.</returns>
     bool AllowsTranscoding(string serverKey) => false;
+
+    /// <summary>
+    /// Whether a server's last answer said it sends the subtitles and fonts inside its files on their own.
+    /// </summary>
+    /// <param name="serverKey">The key of the server entry.</param>
+    /// <returns><c>true</c> when the server sends them.</returns>
+    bool SendsTracks(string serverKey) => false;
 }

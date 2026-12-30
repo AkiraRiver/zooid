@@ -272,6 +272,34 @@ public partial class SourceServerClient
         return SendPeerStreamAsync(TranscodePath(sourceItemId, "Segments/" + Uri.EscapeDataString(segment), viewerId, playSessionId, values), null, false, cancellationToken);
     }
 
+    /// <summary>
+    /// Opens a subtitle or font inside one of the peer's files, which the caller owns and disposes.
+    /// </summary>
+    /// <param name="sourceItemId">The peer's id of the item.</param>
+    /// <param name="track">The track's path under the item, such as Subtitles/2/Stream.vtt.</param>
+    /// <param name="viewerId">The opaque ID the viewer has on that connection.</param>
+    /// <param name="values">Which part of the track to send, and how.</param>
+    /// <param name="range">The Range header to pass on to the peer, or null.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The peer's answer.</returns>
+    public Task<HttpResponseMessage> OpenTrackAsync(string sourceItemId, string track, string viewerId, IEnumerable<KeyValuePair<string, string>> values, string? range, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sourceItemId);
+        ArgumentNullException.ThrowIfNull(track);
+        ArgumentNullException.ThrowIfNull(values);
+        var path = "/Zooid/Peer/Videos/" + Uri.EscapeDataString(sourceItemId) + "/" + track + Links.LinkTranscodeQuery.Write(values.Append(new("viewerId", viewerId)));
+        return SendPeerStreamAsync(path, range, false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks the peer for bytes that measure the connection, which the caller owns and disposes.
+    /// </summary>
+    /// <param name="bytes">How many bytes to send.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The peer's answer.</returns>
+    public Task<HttpResponseMessage> OpenSpeedTestAsync(int bytes, CancellationToken cancellationToken = default)
+        => SendPeerStreamAsync("/Zooid/Peer/Videos/Speed?bytes=" + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture), null, false, cancellationToken);
+
     /// <summary>The path of one of the peer's transcode routes, with the viewer, the play session, and what shapes the transcode.</summary>
     private static string TranscodePath(string sourceItemId, string route, string viewerId, string playSessionId, IReadOnlyDictionary<string, string> values)
     {

@@ -136,7 +136,16 @@ public sealed class LinkMediaInfo
     /// <param name="link">The link whose server is asked.</param>
     /// <param name="cancellationToken">Cancels the asking and the saving.</param>
     /// <returns><c>true</c> when the item now has the source's media info.</returns>
-    public async Task<bool> ShipAsync(BaseItem item, LinkEntry link, CancellationToken cancellationToken)
+    public Task<bool> ShipAsync(BaseItem item, LinkEntry link, CancellationToken cancellationToken)
+        => ShipAsync(item, link, true, cancellationToken);
+
+    /// <summary>Asks for a link's media info as <see cref="ShipAsync(BaseItem, LinkEntry, CancellationToken)"/> does, with or without images.</summary>
+    /// <param name="item">The link's item here.</param>
+    /// <param name="link">The link whose server is asked.</param>
+    /// <param name="images">Whether to take the source's chapter images and trickplay tiles too, which can take a while.</param>
+    /// <param name="cancellationToken">Cancels the asking and the saving.</param>
+    /// <returns><c>true</c> when the item now has the source's media info.</returns>
+    public async Task<bool> ShipAsync(BaseItem item, LinkEntry link, bool images, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(link);
@@ -153,7 +162,7 @@ public sealed class LinkMediaInfo
                 new PeerLinkDescribeRequest { ItemIds = { link.LinkId }, Details = true },
                 cancellationToken).ConfigureAwait(false);
             return answer?.Items.FirstOrDefault() is { Exists: true } description
-                && await ApplyAsync(item, description, client, cancellationToken).ConfigureAwait(false);
+                && await ApplyAsync(item, description, images ? client : null, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

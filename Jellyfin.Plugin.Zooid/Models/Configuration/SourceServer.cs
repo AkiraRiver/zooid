@@ -52,9 +52,9 @@ public class SourceServer
 
     /// <summary>
     /// Gets or sets a value indicating whether this server transcodes its files for that server's links and sends the result,
-    /// instead of sending the file as it is. Off until an administrator allows it, since it uses this server's processor.
+    /// so that server only passes it on. On, since the server that holds a file is the one that reads it.
     /// </summary>
-    public bool LinkTranscoding { get; set; }
+    public bool LinkTranscoding { get; set; } = true;
 
     /// <summary>Gets or sets the most link streams that server may hold at once, or 0 for no limit.</summary>
     public int LinkMaxStreams { get; set; }

@@ -221,6 +221,7 @@ public partial class PeerController
             DownloadAllowed = request.Download,
             Compatibility = peer.LinkCompatibility,
             Transcoding = policy.Transcodes(peer),
+            Tracks = true,
             ReaderRating = peer.ReaderRating
         });
     }

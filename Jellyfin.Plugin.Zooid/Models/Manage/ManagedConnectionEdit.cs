@@ -42,8 +42,8 @@ public sealed class ManagedConnectionEdit
     /// <summary>Gets or sets a value indicating whether its links may stream for its clients that send no token.</summary>
     public bool LinkCompatibility { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the managed server transcodes for its links.</summary>
-    public bool LinkTranscoding { get; set; }
+    /// <summary>Gets or sets whether the managed server transcodes for its links, or null to keep what it has.</summary>
+    public bool? LinkTranscoding { get; set; }
 
     /// <summary>Gets or sets its link streams at once.</summary>
     public int LinkMaxStreams { get; set; }

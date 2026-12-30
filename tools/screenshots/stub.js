@@ -60,7 +60,7 @@ function server(o) {
     var role = o.Role || 'Server';
     delete o.Role;
     return Object.assign({ AllowPrivateNetwork: true, IsEnabled: true, AllowLinking: false, LinkMaxStreams: 0, LinkTakeMaxStreams: 0,
-        LinkHonorBitrateLimit: false, LinkCompatibility: false, LinkTranscoding: false, LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, ReaderRating: 'Medium', PlaysAsUserId: '', OfferedLibraryIds: [],
+        LinkHonorBitrateLimit: false, LinkCompatibility: false, LinkTranscoding: true, LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, ReaderRating: 'Medium', PlaysAsUserId: '', OfferedLibraryIds: [],
         SyncContent: true, SyncMetadata: true, SyncPeople: true, AlternativeUrls: [], AddressLock: [], LibraryMappings: [],
         Identity: { ServerId: o.ServerId, SigningPublicKey: 'MFkw', ExchangePublicKey: 'MFkw', InstallMarker: 'm', Role: role, Accepted: true } }, o);
 }

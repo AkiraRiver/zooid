@@ -138,12 +138,13 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ![Linking](screenshots/settings/Linking.png)
 
-**Linking** shows for **Push** and **Sync**. **Allow linking** lets that server stream files from here for libraries it maps as **Link**, and shows **Honor remote bitrate limits** and **Compatibility mode** under it. **Compatibility mode** lets that server stream links for its clients that send no token. See [Compatibility Mode](Links.md#compatibility-mode). **Limits** holds **Link streams at once**, **Link speed (Mbps)**, and **Scheduled link speed (Mbps)**, and shows while linking is allowed. See [Links](Links.md#on-the-source). When this server keeps a pool cache, **Limits** shows for every connection, since it also holds for the pool files this server sends. See [Depots](Depots.md).
+**Linking** shows for **Push** and **Sync**. **Allow linking** lets that server stream files from here for libraries it maps as **Link**, and shows **Transcode for links**, **Honor remote bitrate limits** and **Compatibility mode** under it. **Compatibility mode** lets that server stream links for its clients that send no token. See [Compatibility Mode](Links.md#compatibility-mode). **Limits** holds **Link streams at once**, **Link speed (Mbps)**, and **Scheduled link speed (Mbps)**, and shows while linking is allowed. See [Links](Links.md#on-the-source). When this server keeps a pool cache, **Limits** shows for every connection, since it also holds for the pool files this server sends. See [Depots](Depots.md).
 
 ### Server URLs
 
 * **Server URL** is the main address this server uses to reach that one.
 * **Allow private network address** lets the **Server URL** be a loopback or LAN address. Cloud metadata and link local ranges are always refused.
+* **Test speed** measures the latency, jitter, and speed from that server to this one, which is the way a link plays, and says what they are enough for. It runs only when you press it, for up to 30 seconds, and stays within the link speed that server set for this one. Both servers need a Zooid with the test.
 * **Alternative URLs** are more addresses for that server, each with its own **Allow private network address**. Every call tries the **Server URL** first, then each alternative in order, and passes over an address that failed in the last minute. A write that timed out is not sent again to another address, since it may have arrived.
 * **Address lock** lists the addresses, ranges such as `203.0.113.0/24`, and host names such as `example.com` that server may call this one from. A signed call from anywhere else is refused, except a disconnect. An empty list accepts any address.
     * A host name allows the addresses it resolves to in DNS. Zooid looks it up again every 5 minutes, so a home address that changes is followed. A name that does not resolve allows nothing.

@@ -90,7 +90,7 @@ public sealed class LinkTranscoderTests : IDisposable
     {
         var playlist = Assert.IsType<ContentResult>(await Ask(LinkTranscodes.PlaylistAction, Player));
         var context = Executing(LinkTranscodes.SegmentAction, Player + "&runtimeTicks=0&actualSegmentLengthTicks=60000000");
-        var segment = Assert.IsType<LinkSegmentResult>(await _transcoder.AnswerAsync(context, Version, Link, _user.Id));
+        var segment = Assert.IsType<LinkRelayResult>(await _transcoder.AnswerAsync(context, Version, Link, _user.Id));
         await segment.ExecuteResultAsync(context);
 
         Assert.Contains("hls1/main/0.ts" + Player + "&runtimeTicks=0&actualSegmentLengthTicks=60000000\n", playlist.Content, StringComparison.Ordinal);

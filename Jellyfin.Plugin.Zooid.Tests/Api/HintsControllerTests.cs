@@ -17,6 +17,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Mvc;
+using Jellyfin.Plugin.Zooid.Services.Peer;
 using Siphonophore.Stolon;
 using Xunit;
 
@@ -172,6 +173,31 @@ public sealed class HintsControllerTests : IDisposable
         var result = await Check(Request());
 
         Assert.Equal((true, true, false), (result.Reachable, result.HasPlugin, result.Compatible));
+    }
+
+    /// <summary>
+    /// A speed test of an entry that is gone says so and calls nothing, and one of an older server says what it needs.
+    /// True: the admin reads why there is no number.
+    /// False: the page would show a speed of nothing.
+    /// </summary>
+    /// <param name="connected">Whether the entry is there.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TestSpeed_CannotMeasure_SaysWhy(bool connected)
+    {
+        if (connected)
+        {
+            _harness.AddPeer();
+        }
+
+        var (controller, _) = _harness.Hints();
+        var answer = await controller.TestSpeed(Request(), new PeerSpeedTest(_harness.Clients, TimeProvider.System), CancellationToken.None);
+
+        var result = Assert.IsType<PeerSpeedResult>(Assert.IsType<OkObjectResult>(answer.Result).Value);
+        Assert.Equal(404, result.Status);
+        Assert.Equal(connected, result.Message.Contains("without the speed test", StringComparison.Ordinal));
+        Assert.Equal(connected ? 1 : 0, _harness.Clients.Created.Count);
     }
 
     /// <summary>

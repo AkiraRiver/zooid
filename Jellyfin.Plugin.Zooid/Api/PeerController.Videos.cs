@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Links;
+using Jellyfin.Plugin.Zooid.Services.Peer;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -12,12 +13,16 @@ using Siphonophore.Stolon;
 namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
-/// The routes that transcode this server's files for a linking server, so this server reads the file, transcodes it, and sends the result.
+/// The routes that work on this server's files for a linking server. This server reads the file, transcodes it or takes a track out of
+/// it, and sends the result. The speed test measures the way there.
 /// </summary>
 public partial class PeerController
 {
     /// <summary>The longest play session a linking server may name.</summary>
     private const int MaxPlaySession = 256;
+
+    /// <summary>How many seconds of the link speed a speed test may be sent at once.</summary>
+    private const double SpeedTestBurstSeconds = 0.25;
 
     /// <summary>
     /// Lists the segments of a transcode of one of this server's files, with the same checks as a stream of it.
@@ -123,6 +128,125 @@ public partial class PeerController
             ZooidCaller.PlaysAs(HttpContext),
             speed > 0 ? sessions.SpeedFor(peer.Key, viewerId, false, speed) : null).ConfigureAwait(false);
         return written ? new EmptyResult() : StatusCode(StatusCodes.Status501NotImplemented, ReasonText.Of(TranslationKeys.LinkTranscodeFailed));
+    }
+
+    /// <summary>
+    /// Sends a subtitle inside one of this server's files, with the same checks as a stream of it. It counts as no stream.
+    /// </summary>
+    /// <param name="itemId">The item's ID on this server.</param>
+    /// <param name="place">The subtitle's place among the tracks inside the file, from 0.</param>
+    /// <param name="format">The format to send it in, such as vtt.</param>
+    /// <param name="viewerId">The opaque ID the linking server gives its viewer.</param>
+    /// <param name="startPositionTicks">Where the part to send starts.</param>
+    /// <param name="endPositionTicks">Where the part to send ends, or null for the end.</param>
+    /// <param name="copyTimestamps">Whether the times stay the film's own.</param>
+    /// <param name="addVttTimeMap">Whether a WebVTT part says where it sits in an HLS stream.</param>
+    /// <param name="policy">Decides whether the connection may play the file.</param>
+    /// <param name="tracks">Sends the subtitle.</param>
+    /// <returns>The subtitle, or 403 with the reason.</returns>
+    [ZooidStream]
+    [HttpGet("Videos/{itemId}/Subtitles/{place}/Stream.{format}")]
+    [RequireCompatibleProtocol]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> TrackSubtitle(
+        [FromRoute] Guid itemId,
+        [FromRoute] int place,
+        [FromRoute] string format,
+        [FromQuery] string? viewerId,
+        [FromQuery] long startPositionTicks,
+        [FromQuery] long? endPositionTicks,
+        [FromQuery] bool copyTimestamps,
+        [FromQuery] bool addVttTimeMap,
+        [FromServices] LinkPolicy policy,
+        [FromServices] LinkTrackFiles tracks)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(tracks);
+        if (TrackRefusal(itemId, viewerId, policy) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var part = new SubtitlePart(startPositionTicks, endPositionTicks, copyTimestamps, addVttTimeMap);
+        return place >= 0 && LinkTrackFiles.IsFormat(format) && await tracks.SubtitleAsync(HttpContext, itemId, place, format, part, ZooidCaller.PlaysAs(HttpContext)).ConfigureAwait(false)
+            ? new EmptyResult()
+            : NotFound();
+    }
+
+    /// <summary>
+    /// Sends a file attached inside one of this server's files, such as a subtitle's font, with the same checks as a stream of it.
+    /// </summary>
+    /// <param name="itemId">The item's ID on this server.</param>
+    /// <param name="index">The attachment's index.</param>
+    /// <param name="viewerId">The opaque ID the linking server gives its viewer.</param>
+    /// <param name="policy">Decides whether the connection may play the file.</param>
+    /// <param name="tracks">Sends the attachment.</param>
+    /// <returns>The attachment, or 403 with the reason.</returns>
+    [ZooidStream]
+    [HttpGet("Videos/{itemId}/Attachments/{index}")]
+    [RequireCompatibleProtocol]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> TrackAttachment([FromRoute] Guid itemId, [FromRoute] int index, [FromQuery] string? viewerId, [FromServices] LinkPolicy policy, [FromServices] LinkTrackFiles tracks)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(tracks);
+        if (TrackRefusal(itemId, viewerId, policy) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return await tracks.AttachmentAsync(HttpContext, itemId, index, ZooidCaller.PlaysAs(HttpContext)).ConfigureAwait(false) ? new EmptyResult() : NotFound();
+    }
+
+    /// <summary>
+    /// Sends bytes that let another server measure its connection to this one. They are held to the connection's link speed, as a link is.
+    /// </summary>
+    /// <param name="bytes">How many bytes to send, up to <see cref="PeerSpeedSource.MaxBytes"/>.</param>
+    /// <param name="source">Sends the bytes.</param>
+    /// <returns>The bytes, or 429 while the connection already runs a test.</returns>
+    [ZooidStream]
+    [HttpGet("Videos/Speed")]
+    [RequireCompatibleProtocol]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Speed([FromQuery] int bytes, [FromServices] PeerSpeedSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (peer, refusal) = Caller();
+        if (peer is null)
+        {
+            return refusal!;
+        }
+
+        if (bytes is < 1 or > PeerSpeedSource.MaxBytes)
+        {
+            return StatusCode(StatusCodes.Status400BadRequest);
+        }
+
+        // A burst as long as a player's would read as a faster connection than it keeps, and one this short keeps the bytes even.
+        var speed = peer.GetLinkStreamSpeedBytes(_configManager.Configuration.IsInBandwidthSchedule());
+        return await source.WriteAsync(HttpContext, peer.Key, bytes, speed > 0 ? new SpeedBucket(speed, SpeedTestBurstSeconds) : null).ConfigureAwait(false)
+            ? new EmptyResult()
+            : StatusCode(StatusCodes.Status429TooManyRequests);
+    }
+
+    /// <summary>Why the calling connection may not have a track of a file, or null when it may.</summary>
+    private ActionResult? TrackRefusal(Guid itemId, string? viewerId, LinkPolicy policy)
+    {
+        var (peer, refusal) = Caller();
+        if (peer is null)
+        {
+            return refusal;
+        }
+
+        var verdict = policy.Check(peer, itemId, viewerId, probe: false, watching: false);
+        return verdict.Allowed ? null : StatusCode(StatusCodes.Status403Forbidden, verdict.Reason);
     }
 
     /// <summary>

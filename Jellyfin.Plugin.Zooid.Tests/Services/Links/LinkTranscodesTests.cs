@@ -72,6 +72,27 @@ public sealed class LinkTranscodesTests
     }
 
     /// <summary>
+    /// Tracks named by their place inside the file reach Jellyfin under this server's own indexes, and a place with no track is refused.
+    /// True: the viewer hears and reads the tracks they picked, whatever files lie beside the film on either server.
+    /// False: a server with an audio file beside the film would transcode the wrong track.
+    /// </summary>
+    [Fact]
+    public async Task SegmentAsync_Tracks_AreReadByTheirPlaceInTheFile()
+    {
+        using var host = new HlsHost();
+        var context = host.Request("?AudioStreamIndex=1&SubtitleStreamIndex=-1&runtimeTicks=0&actualSegmentLengthTicks=1");
+        var missing = host.Request("?AudioStreamIndex=9&runtimeTicks=0&actualSegmentLengthTicks=1");
+
+        var written = await host.Transcodes.SegmentAsync(context, Item, 0, "ts", Session, User, null);
+        var refused = await host.Transcodes.SegmentAsync(missing, Item, 0, "ts", Session, User, null);
+
+        var said = Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
+        Assert.Equal((true, false), (written, refused));
+        Assert.Contains("AudioStreamIndex=2", said, StringComparison.Ordinal);
+        Assert.Contains("SubtitleStreamIndex=-1", said, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A server with no HLS action, a value Jellyfin refuses, and a value no transcode has all give nothing.
     /// True: the linking server is told, and transcodes the play itself.
     /// False: a Jellyfin that renamed its action would break every play, or an error page would be read as a playlist.

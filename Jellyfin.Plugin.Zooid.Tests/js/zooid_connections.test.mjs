@@ -382,19 +382,39 @@ test('a Pull connection hides linking, and on a holder shows Limits with the lin
     assert.equal(saved.LinkMaxStreams, 2);
 });
 
-test('Transcode for links is off until it is turned on, shows only while linking is allowed, and is saved', async function () {
+test('Transcode for links is on until it is turned off, shows only while linking is allowed, and is saved', async function () {
     var opened = await openPage();
     var loft = await openEditor(opened, 'Loft');
     var transcode = field(loft, 'Transcode for links');
-    assert.equal(transcode.checked, false);
+    assert.equal(transcode.checked, true);
     assert.equal(hiddenUp(transcode), true);
     type(field(loft, 'Allow linking'), true);
     assert.equal(hiddenUp(transcode), false);
-    type(transcode, true);
+    type(transcode, false);
     button(loft, 'Save').click();
     await settle(30);
     var saved = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'loft'; });
-    assert.deepEqual([saved.AllowLinking, saved.LinkTranscoding], [true, true]);
+    assert.deepEqual([saved.AllowLinking, saved.LinkTranscoding], [true, false]);
+});
+
+test('Test speed asks for the open connection once, shows what it measured, and says why when it could not', async function () {
+    var answers = [
+        { Status: 200, Message: 'Fast enough.', LatencyMs: 18, JitterMs: 2, Mbps: 212 },
+        { Status: 502, Message: 'Loft could not be reached.' }
+    ];
+    var opened = await openPage({ routes: { 'POST Zooid/Hints/TestSpeed': function () { return answers.shift(); } } });
+    var loft = await openEditor(opened, 'Loft');
+    assert.equal(opened.page.requests.some(function (r) { return r.url === 'Zooid/Hints/TestSpeed'; }), false);
+    var test = button(loft, 'Test speed');
+    test.click();
+    await settle(30);
+    var asked = opened.page.requests.filter(function (r) { return r.url === 'Zooid/Hints/TestSpeed'; });
+    assert.deepEqual(asked.map(function (r) { return JSON.parse(r.data); }), [{ ServerKey: 'loft' }]);
+    assert.match(loft.textContent, /18 ms latency, 2 ms jitter, 212 Mbps\. Fast enough\./);
+    assert.equal(test.disabled, false);
+    test.click();
+    await settle(30);
+    assert.match(loft.textContent, /Loft could not be reached\./);
 });
 
 test('Allow linking shows Honor remote bitrate limits and Limits while it is on, and hides them while it is off', async function () {

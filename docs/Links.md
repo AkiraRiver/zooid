@@ -38,7 +38,7 @@ On the **Connections** page, open the connection for the linking server. Its **D
 With **Allow linking** on, these appear:
 
 * **Link streams at once** sets the most streams that server may run at once. 0 is no limit.
-* **Transcode for links** transcodes here for that server's viewers, and is off by default. See [Transcoding on the Source](#transcoding-on-the-source).
+* **Transcode for links** transcodes here for that server's viewers, and is on by default. See [Transcoding on the Source](#transcoding-on-the-source).
 * **Compatibility mode** is **Disabled** or **Enabled**. **Enabled** lets that server stream links from here for its clients that send no token. See [Compatibility Mode](#compatibility-mode). The default is **Disabled**.
 * **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, whether or not it would be transcoded. A film held in several versions still plays in a smaller version. See [Versions](#versions).
 * **Link speed (Mbps)** caps each link stream and each link cache download to that server. 0 is no limit.
@@ -81,12 +81,9 @@ That user must exist, be enabled, be able to see the item including its parental
 
 ## Transcoding on the Source
 
-Without it, a viewer who needs a transcode has the linking server read the whole file from the source and transcode it. With **Transcode for links** on, the source reads the file, transcodes it, and sends the result. The linking server runs no ffmpeg, and only the smaller transcoded stream crosses the network.
+With **Transcode for links** on, which is the default, the source reads the file, transcodes it, and sends the result. The linking server runs no ffmpeg, and only the smaller transcoded stream crosses the network. With it off, the linking server reads the whole file from the source and transcodes it itself.
 
-1. On the source, open the connection for the linking server under **Connections**.
-2. Turn on **Allow linking**, then **Transcode for links**, and save.
-
-There is nothing to set on the linking server. It learns that the source transcodes when a viewer presses play, and the player still talks only to the linking server.
+The switch is on the source, under **Allow linking** on the connection for the linking server. There is nothing to set on the linking server. It learns that the source transcodes when a viewer presses play, and the player still talks only to the linking server.
 
 * **The source's settings apply.** It uses its own ffmpeg, hardware acceleration, and encoding settings from **Dashboard > Playback**.
 * **Both servers' rules apply.** The viewer needs permission to transcode video on the linking server, and the **Plays as** user needs it on the source.
@@ -205,11 +202,13 @@ While Zooid's `.nfo` is in place, a full metadata refresh in Jellyfin can put ed
 
 ### Subtitles
 
-With **Include companion files** on, external subtitle files are downloaded beside the link, as for a copy. Subtitles inside the file are listed from the link, and Jellyfin extracts or burns them in by reading the file through the link.
+With **Include companion files** on, external subtitle files are downloaded beside the link, as for a copy. Subtitles inside the file are listed from the link, and the source extracts them, with the fonts they use, and sends only those. The linking server never reads the film to find a subtitle. It extracts them itself when the file is in the link cache, or when the source runs an older Zooid or cannot send them.
 
 ### Media Info
 
-Jellyfin never probes a `.strm` during a scan. The source already holds the file's runtime, container, streams, attachments, and chapters, so Zooid asks the source for them about 20 seconds after the library adds the link and saves them on the link. It checks again later and asks again if a library scan saved over them, up to three times.
+Pressing play on a link reads nothing over the network but the source's permission. Jellyfin on its own looks up a `.strm`'s metadata again and probes its file on every play, on every part of a subtitle, and on every font. Zooid skips that for a link whose media info is saved, and leaves a `.strm` you made yourself to Jellyfin.
+
+Jellyfin never probes a `.strm` during a scan. The source already holds the file's runtime, container, streams, attachments, and chapters, so Zooid asks the source for them about 20 seconds after the library adds the link and saves them on the link. It checks again later and asks again if a library scan saved over them, up to three times. A play that comes first asks for them then, for up to 10 seconds.
 
 The link's media info shows the size of the source's file, as the link check last recorded it, not the size of the `.strm`.
 
@@ -350,8 +349,9 @@ Every sync type that matches by path matches when one server holds `Film.mkv` an
 * **Only a viewer the source allowed can be read for.** A user is recorded when a source allows them at play, or when they press play on a cached link. A stream request on a link must come from a user who holds that permission. A subtitle or attachment request with no user, which is how players such as webOS ask, is read while a viewer is playing the link and refused otherwise. A permission nobody uses expires after two minutes, and once in use it lasts an hour after the last read.
 * **A stream with no token needs compatibility mode.** With it on, such a stream is read as the user whose play opened the play session it names, while that user's permission lasts. A play session Jellyfin did not give a play the source allowed opens nothing. See [Compatibility Mode](#compatibility-mode).
 * **The address never reaches a client.** It is cleared from playback info and from every item response. Jellyfin's file route refuses links.
-* **Direct play streams for the viewer.** With **Stream direct play of links per user** on, which is the default, Zooid streams a direct play on Jellyfin's own route for the signed in user who pressed play. Transcodes on the linking server, subtitle extraction, and the media probe read through the loopback address.
+* **Direct play streams for the viewer.** With **Stream direct play of links per user** on, which is the default, Zooid streams a direct play on Jellyfin's own route for the signed in user who pressed play. Transcodes on the linking server, subtitles it extracts itself, and the media probe read through the loopback address.
 * **A transcode on the source carries only what shapes it**, such as the codec, the size, and the bitrate. The player's token and device stay on the linking server, and a playlist that names any address but the linking server's own segments is refused.
+* **Subtitles and fonts come only for a viewer the source allows**, with the same checks as a stream.
 * **A cached link follows the linking server's rules only.** Any user there who can see the item can play it, including one the source would refuse, and it plays after the source turns off **Allow linking** until the next **Sync content** run drops the file. Turn off **Cache this library's links**, or use **Delete cached files**, where the source's rules must always apply.
 
 ## Troubleshooting
@@ -408,6 +408,8 @@ The link cache logs why a file was not cached:
 
 ## Limitations
 
+* **Every byte passes through the linking server.** Clients only know that server, so it relays what the source sends. It needs the bandwidth for each play, both down and up.
+* **The first look at a subtitle takes the source a moment**, since Jellyfin reads the whole file there to extract it, as it does for a viewer on the source itself. It is kept after that.
 * **A source must be up.** A link cannot play while its source is unreachable, unless another server it pulls from holds the same file or the file is in the link cache.
 * **Clients must ask before they stream.** Clients that open a stream without first asking Jellyfin for playback are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not. A client that asks first but streams with no token plays only with [Compatibility Mode](#compatibility-mode).
 * **Two viewers transcoding one link at once on the linking server** are both checked by the source, but their reads count under the viewer seen most recently, since Jellyfin's ffmpeg reads a link without saying who for. Direct play is streamed, counted, and limited for each viewer. Turn off **Stream direct play of links per user** for a player that cannot direct play links with it on.

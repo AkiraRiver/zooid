@@ -40,6 +40,7 @@ public sealed class LinkAccess : ILinkAccess
     private readonly ConcurrentDictionary<string, ReaderRating> _ratings = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _compatible = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _transcoding = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _tracks = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkAccess"/> class.
@@ -112,6 +113,10 @@ public sealed class LinkAccess : ILinkAccess
     /// <inheritdoc />
     public bool AllowsTranscoding(string serverKey)
         => serverKey is not null && _transcoding.TryGetValue(serverKey, out var allowed) && allowed;
+
+    /// <inheritdoc />
+    public bool SendsTracks(string serverKey)
+        => serverKey is not null && _tracks.TryGetValue(serverKey, out var sends) && sends;
 
     /// <inheritdoc />
     public Task<LinkChoice> ChooseAsync(LinkEntry link, Guid? userId, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
@@ -478,11 +483,12 @@ public sealed class LinkAccess : ILinkAccess
                 return new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkNeedsNewerForDownload, server.DisplayName) };
             }
 
-            // Only an allowed answer carries the source's word on compatibility mode and transcoding.
+            // Only an allowed answer carries the source's word on what it does for this server.
             if (answer.Allowed)
             {
                 _compatible[server.Key] = answer.Compatibility;
                 _transcoding[server.Key] = answer.Transcoding;
+                _tracks[server.Key] = answer.Tracks;
             }
             else
             {

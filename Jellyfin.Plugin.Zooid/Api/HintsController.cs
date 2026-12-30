@@ -152,6 +152,27 @@ public class HintsController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Measures the latency and speed of a connection, as a link that plays from it would find them. It takes up to half a minute.
+    /// </summary>
+    /// <param name="request">The saved entry's key.</param>
+    /// <param name="test">Runs the test.</param>
+    /// <param name="cancellationToken">Cancels the test.</param>
+    /// <returns>What it measured, or why it could not.</returns>
+    [HttpPost("TestSpeed")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<PeerSpeedResult>> TestSpeed([FromBody] TestConnectionRequest request, [FromServices] Services.Peer.PeerSpeedTest test, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(test);
+        var server = _configManager.Configuration.FindServer(request.ServerKey);
+        var result = server is { IsConfigured: true }
+            ? await test.RunAsync(server, cancellationToken).ConfigureAwait(false)
+            : new PeerSpeedResult(404, ReasonText.Of(TranslationKeys.LinkServerGone));
+        var language = HttpContext is null ? StolonTranslations.FallbackLanguage : StolonTranslations.RequestLanguage(Request);
+        return Ok(result with { Message = ReasonText.Read(result.Message, language) ?? string.Empty });
+    }
+
     /// <summary>Gets a string in a language and fills its placeholders.</summary>
     private static string Tr(string? lang, string key, params object?[] args) => StolonTranslations.Format(key, lang, args);
 

@@ -184,7 +184,7 @@ public sealed class LinkTranscoder
                 http.Response.RegisterForDispose(response);
                 http.Response.RegisterForDispose(client);
                 http.Response.RegisterForDispose(_grants.Hold(link.LinkId, userId));
-                return new LinkSegmentResult(response, "segment" + System.IO.Path.GetExtension(segment), LinkStreamer.StallTimeout, _logger);
+                return new LinkRelayResult(response, MimeTypes.GetMimeType(segment), LinkStreamer.StallTimeout, _logger);
             }
 
             LeftHere(server, link, ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture));
@@ -207,29 +207,49 @@ public sealed class LinkTranscoder
     }
 
     /// <summary>
-    /// What shapes the transcode, or null when it needs a track only this server has. Tracks inside the file have the same index on both
-    /// servers, and a subtitle file beside the link has not.
+    /// What shapes the transcode, with each track named by its place inside the file, or null when it needs a track only this server has.
     /// </summary>
-    private IReadOnlyDictionary<string, string>? Shape(IQueryCollection query, Guid versionId, params string[] without)
+    private Dictionary<string, string>? Shape(IQueryCollection query, Guid versionId, params string[] without)
     {
-        var streams = _services.GetService<IMediaSourceManager>()?.GetMediaStreams(versionId) ?? Array.Empty<MediaStream>();
-        if (Index("AudioStreamIndex") is { } audio && !Inside(audio))
+        if (LinkTranscodeQuery.Pick(query, without) is not { } picked)
         {
             return null;
         }
 
-        if (Index("SubtitleStreamIndex") is not { } subtitle || Inside(subtitle))
+        var values = new Dictionary<string, string>(picked, StringComparer.OrdinalIgnoreCase);
+        var streams = _services.GetService<IMediaSourceManager>()?.GetMediaStreams(versionId) ?? Array.Empty<MediaStream>();
+        foreach (var name in LinkTranscodeQuery.Tracks.Where(values.ContainsKey))
         {
-            return LinkTranscodeQuery.Pick(query, without);
+            if (!int.TryParse(values[name], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var index))
+            {
+                return null;
+            }
+
+            if (index < 0)
+            {
+                continue;
+            }
+
+            if (LinkTracks.PlaceOf(streams, index) is { } place)
+            {
+                values[name] = place.ToString(CultureInfo.InvariantCulture);
+                continue;
+            }
+
+            // A subtitle file beside the link is sent from here on its own, unless it must be drawn into the picture.
+            if (name != "SubtitleStreamIndex" || Is("SubtitleMethod", "Encode") || Is("AlwaysBurnInSubtitleWhenTranscoding", "true"))
+            {
+                return null;
+            }
+
+            values.Remove("SubtitleStreamIndex");
+            values.Remove("SubtitleMethod");
+            values.Remove("SubtitleCodec");
         }
 
-        var burned = string.Equals(query["SubtitleMethod"].ToString(), "Encode", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(query["AlwaysBurnInSubtitleWhenTranscoding"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
-        return burned ? null : LinkTranscodeQuery.Pick(query, [.. without, "SubtitleStreamIndex", "SubtitleMethod", "SubtitleCodec"]);
+        return values;
 
-        int? Index(string name) => int.TryParse(query[name].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 ? index : null;
-
-        bool Inside(int index) => streams.Any(stream => stream.Index == index && !stream.IsExternal);
+        bool Is(string name, string value) => string.Equals(query[name].ToString(), value, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether this server's own rules let a user transcode, which Jellyfin would check as its ffmpeg starts.</summary>

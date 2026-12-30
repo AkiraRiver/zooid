@@ -101,7 +101,7 @@ public static class ManagedSettings
             : (edit.OfferedLibraryIds ?? new List<string>()).Where(id => libraries.ContainsKey(Normal(id))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         server.AllowLinking = edit.AllowLinking;
         server.LinkCompatibility = edit.LinkCompatibility;
-        server.LinkTranscoding = edit.LinkTranscoding;
+        server.LinkTranscoding = edit.LinkTranscoding ?? server.LinkTranscoding;
         server.LinkMaxStreams = edit.LinkMaxStreams;
         server.LinkHonorBitrateLimit = edit.LinkHonorBitrateLimit;
         server.LinkStreamSpeedMbps = edit.LinkStreamSpeedMbps;

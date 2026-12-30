@@ -112,7 +112,7 @@ The answer names the request's nonce, so it fits one request only. The caller re
 
 A refusal from the checks answers unsigned, except the clock answer. A route that fails with an error answers `500` unsigned, since the error is written after the signing step.
 
-Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/stream/{itemid}`, `GET /zooid/peer/videos/{itemid}/segments/{segmentid}.{container}`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/content/file/{itemid}`, `GET /zooid/content/companion/{itemid}/{streamindex}`, and `GET /zooid/metadata/images/{itemid}/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/content/pieces/{itemid}` instead.
+Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/stream/{itemid}`, `GET /zooid/peer/videos/{itemid}/segments/{segmentid}.{container}`, `GET /zooid/peer/videos/{itemid}/subtitles/{place}/stream.{format}`, `GET /zooid/peer/videos/{itemid}/attachments/{index}`, `GET /zooid/peer/videos/speed`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/content/file/{itemid}`, `GET /zooid/content/companion/{itemid}/{streamindex}`, and `GET /zooid/metadata/images/{itemid}/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/content/pieces/{itemid}` instead.
 
 ### Protocol
 
@@ -615,6 +615,7 @@ Answers whether a viewer on the linking server may stream one of this server's f
   "DownloadAllowed": false,
   "Compatibility": false,
   "Transcoding": false,
+  "Tracks": true,
   "ReaderRating": "Medium"
 }
 ```
@@ -623,6 +624,7 @@ Answers whether a viewer on the linking server may stream one of this server's f
 * `DownloadAllowed` is `true` only when a download was asked for and passed the check.
 * `Compatibility` is `true` when the stream is allowed and the connection's **Compatibility mode** is **Enabled**, so the caller may stream for its clients that send no token.
 * `Transcoding` is `true` when the stream is allowed, the connection's **Transcode for links** is on, and its **Plays as** user may transcode video.
+* `Tracks` is `true` when the stream is allowed, and means this server also sends the subtitles and fonts inside the file. An older server leaves it out.
 * `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
 
 | Status | Meaning |
@@ -637,6 +639,7 @@ Lists the segments of a transcode of one of this server's files, for a linking s
 * `viewerId` is the opaque ID the linking server gives its viewer.
 * `session` is the play session on the linking server.
 * The rest of the query shapes the transcode, with the names Jellyfin's HLS routes use, such as `VideoCodec`, `MaxWidth`, and `h264-level`. Any other name is ignored, tokens and item IDs included.
+* `VideoStreamIndex`, `AudioStreamIndex`, and `SubtitleStreamIndex` are each a track's place among the tracks inside the file, from `0`. Jellyfin's own indexes also count the files beside a film, which differ between servers.
 
 ```json
 {
@@ -660,6 +663,39 @@ Transcodes and sends one segment, with the query of the playlist and the segment
 | `403` | The transcode is refused. The body holds the reason |
 | `404` | The segment or container is not one Jellyfin makes |
 | `501` | This server could not transcode the file as asked |
+
+### GET /zooid/peer/videos/{itemid}/subtitles/{place}/stream.{format}?viewerid={id}&startpositionticks={ticks}&endpositionticks={ticks}&copytimestamps={bool}&addvtttimemap={bool}
+
+Sends a subtitle inside one of this server's files, whole or in part, so the linking server never reads the film to find it. It passes the same checks as the stream and counts as no stream. The answer is not signed.
+
+* `place` is the subtitle's place among the tracks inside the file, from `0`.
+* `format` is one Jellyfin converts to, such as `vtt`, `srt`, `ass`, or `js`.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The subtitle |
+| `403` | The viewer may not play the file. The body holds the reason |
+| `404` | The file has no subtitle there, or this server could not send it |
+
+### GET /zooid/peer/videos/{itemid}/attachments/{index}?viewerid={id}
+
+Sends a file attached inside one of this server's files, such as a font its subtitles use, with the same checks as the stream. The answer is not signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The attachment |
+| `403` | The viewer may not play the file. The body holds the reason |
+| `404` | The file has no such attachment |
+
+### GET /zooid/peer/videos/speed?bytes={n}
+
+Sends random bytes that let another server measure its connection to this one. They are held to the connection's link speed, as a link is. `bytes` is up to 67108864. The answer is not signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The bytes |
+| `400` | `bytes` is out of range |
+| `429` | The connection already runs a test |
 
 ### POST /zooid/peer/playback
 
@@ -1489,6 +1525,25 @@ Asks a connection whether it answers, runs Zooid, and speaks a protocol this ser
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The answer, including when the server is not set up, refused, or could not be reached |
+
+### POST /zooid/hints/testspeed
+
+Measures the latency and speed of a connection, as a link that plays from it would find them. It calls `GET /zooid/peer/videos/speed` on that server nine times for the latency, then reads for up to six seconds. It runs only when asked and ends within 30 seconds.
+
+```json
+{ "ServerKey": "3f0c…" }
+```
+
+```json
+{ "Status": 200, "Message": "Fast enough to play 4K files directly.", "LatencyMs": 18.4, "JitterMs": 1.2, "Mbps": 212.5 }
+```
+
+* `Status` is `200` when it measured. Otherwise it is `404` for a connection that is gone or a server without the test, `429` while one already runs, or `502` for a server that could not be reached, and `Message` says why.
+* `LatencyMs` is the middle time of one signed call there and back, and `JitterMs` how much it changes between calls.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The answer, including when it could not measure |
 
 ### GET /zooid/hints/version?kind={kind}&localitemid={id}&name={name}
 

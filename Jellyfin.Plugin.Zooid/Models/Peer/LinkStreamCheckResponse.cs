@@ -41,6 +41,12 @@ public class LinkStreamCheckResponse
     /// </summary>
     public bool Transcoding { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this server sends the subtitles and fonts inside the file on their own.
+    /// A source that leaves it <c>false</c> does not, so the caller reads them out of the file.
+    /// </summary>
+    public bool Tracks { get; set; }
+
     /// <summary>Gets or sets how this server rates the caller as a reader.</summary>
     public ReaderRating ReaderRating { get; set; } = ReaderRating.Medium;
 }

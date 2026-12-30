@@ -148,6 +148,21 @@ public sealed class LinkGrants
         }
     }
 
+    /// <summary>The user whose live grant on a link was seen last, or null when nobody the source allowed is playing it.</summary>
+    /// <param name="linkId">The link's id.</param>
+    /// <returns>The user, or null.</returns>
+    public Guid? ViewerOf(string linkId)
+    {
+        ArgumentNullException.ThrowIfNull(linkId);
+        lock (_lock)
+        {
+            return _grants.TryGetValue(linkId, out var users)
+                && users.Where(p => p.Key != Guid.Empty && !p.Value.Probe && Live(p.Value)).OrderByDescending(p => p.Value.At).Select(p => (Guid?)p.Key).FirstOrDefault() is { } viewer
+                    ? viewer
+                    : null;
+        }
+    }
+
     /// <summary>
     /// Ties the play session Jellyfin opened for a user's play of a link to that user's grant, so a player that
     /// streams with only the play session reads as them. Sessions whose grant has lapsed are forgotten.

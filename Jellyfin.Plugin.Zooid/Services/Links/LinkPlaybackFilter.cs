@@ -64,6 +64,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     private readonly LinkCache? _cache;
     private readonly IPluginConfigurationManager? _configManager;
     private readonly LinkTranscoder? _transcoder;
+    private readonly LinkTrackReader? _tracks;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkPlaybackFilter"/> class.
@@ -78,7 +79,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     /// <param name="services">Resolves the user and trickplay managers on demand, or null.</param>
     /// <param name="cache">The link cache a held file plays from, or null.</param>
     /// <param name="transcoder">Has the source transcode a link, or null to transcode every link here.</param>
-    public LinkPlaybackFilter(ILibraryManager libraryManager, ILinkRegistry links, LinkGrants grants, ILinkAccess access, ILogger<LinkPlaybackFilter> logger, LinkStreamer? streamer = null, IPluginConfigurationManager? configManager = null, IServiceProvider? services = null, LinkCache? cache = null, LinkTranscoder? transcoder = null)
+    /// <param name="tracks">Has the source send a link's subtitles and fonts, or null to read them here.</param>
+    public LinkPlaybackFilter(ILibraryManager libraryManager, ILinkRegistry links, LinkGrants grants, ILinkAccess access, ILogger<LinkPlaybackFilter> logger, LinkStreamer? streamer = null, IPluginConfigurationManager? configManager = null, IServiceProvider? services = null, LinkCache? cache = null, LinkTranscoder? transcoder = null, LinkTrackReader? tracks = null)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(links);
@@ -87,6 +89,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         ArgumentNullException.ThrowIfNull(logger);
         _cache = cache;
         _transcoder = transcoder;
+        _tracks = tracks;
         _services = services;
         _streamer = streamer;
         _configManager = configManager;
@@ -229,6 +232,16 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 && await _transcoder.AnswerAsync(context, links[0].VersionId, links[0].Link, viewer).ConfigureAwait(false) is { } transcoded)
             {
                 context.Result = transcoded;
+                return;
+            }
+
+            // A source sends its own subtitles and fonts, since taking one out here reads the whole film across the network.
+            if (_tracks is not null
+                && SentWithoutAUser.Contains(controller, StringComparer.Ordinal)
+                && (userId ?? SessionUser(context, links[0].Link) ?? _grants.ViewerOf(links[0].Link.LinkId)) is { } reader
+                && await _tracks.AnswerAsync(context, links[0].VersionId, links[0].Link, reader).ConfigureAwait(false) is { } track)
+            {
+                context.Result = track;
                 return;
             }
         }

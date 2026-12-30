@@ -18,6 +18,9 @@ public static partial class LinkTranscodeQuery
     /// <summary>The query value that holds a segment's length, in ticks.</summary>
     public const string LengthKey = "actualSegmentLengthTicks";
 
+    /// <summary>Gets the values that name a track, which cross as the track's place inside the file. See <see cref="LinkTracks"/>.</summary>
+    public static IReadOnlyList<string> Tracks { get; } = new[] { "VideoStreamIndex", "AudioStreamIndex", "SubtitleStreamIndex" };
+
     private static readonly HashSet<string> Shaping = new(StringComparer.OrdinalIgnoreCase)
     {
         "SegmentContainer", "SegmentLength", "MinSegments", "Context", "CopyTimestamps", "EnableMpegtsM2TsMode", "CpuCoreLimit", "TranscodeReasons",
