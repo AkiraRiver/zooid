@@ -127,7 +127,7 @@ public sealed class LinkAccess : ILinkAccess
         Task<LinkStreamCheckResponse>? primaryAsk = null;
         LinkStreamCheckResponse? busyPrimary = null;
 
-        var streaming = Grants?.Streaming(null, link.LinkId, userId) ?? 0;
+        var streaming = Grants?.Streaming(null, link.LinkId, userId, link.IsSong) ?? 0;
 
         // This server's own limit on links streamed at once comes first.
         if (config.LinkMaxStreamsTotal > 0 && streaming >= config.LinkMaxStreamsTotal)
@@ -283,7 +283,7 @@ public sealed class LinkAccess : ILinkAccess
 
         bool Skipped(SourceServer server) => skip?.Contains(server.Key, StringComparer.OrdinalIgnoreCase) == true;
 
-        int Taking(SourceServer server) => Grants?.Streaming(server.Key, link.LinkId, userId) ?? 0;
+        int Taking(SourceServer server) => Grants?.Streaming(server.Key, link.LinkId, userId, link.IsSong) ?? 0;
 
         bool Full(SourceServer server) => server.LinkTakeMaxStreams > 0 && Taking(server) >= server.LinkTakeMaxStreams;
 
@@ -416,7 +416,7 @@ public sealed class LinkAccess : ILinkAccess
         var others = tries.Where(t => t.Path is not null).Select(t => t.Server.DisplayName).ToList();
         return new LinkChoice(null, others.Count == 0 ? refusal : ReasonText.Of(TranslationKeys.LinkAlsoTried, refusal, string.Join(", ", others)));
 
-        int Taking(SourceServer server) => Grants?.Streaming(server.Key, link.LinkId, userId) ?? 0;
+        int Taking(SourceServer server) => Grants?.Streaming(server.Key, link.LinkId, userId, link.IsSong) ?? 0;
 
         bool Full(SourceServer server) => server.LinkTakeMaxStreams > 0 && Taking(server) >= server.LinkTakeMaxStreams;
 

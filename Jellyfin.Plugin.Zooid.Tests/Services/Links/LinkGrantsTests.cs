@@ -317,6 +317,28 @@ public sealed class LinkGrantsTests
     }
 
     /// <summary>
+    /// One user's songs from one server count as one play, and none of them against that user's next song.
+    /// True: an album plays through under a limit of one stream.
+    /// False: the song that just ended would use up the slot the next song needs.
+    /// </summary>
+    [Fact]
+    public void Streaming_SongsOfOneUser_AreOnePlay()
+    {
+        var grants = Grants();
+        foreach (var (link, user) in new[] { ("one", User), ("two", User), ("three", Other) })
+        {
+            grants.Grant(link, user, new LinkRoute("a", link), song: true);
+            grants.Refresh(link, user);
+        }
+
+        Play(grants, "film", User, "a");
+
+        Assert.Equal(3, grants.Streaming("A"));
+        Assert.Equal(2, grants.Streaming("a", "next", User, exceptSongs: true));
+        Assert.Equal(3, grants.Streaming("a", "next", User));
+    }
+
+    /// <summary>
     /// The count is taken for one server in any case of its key, and leaves out the play being chosen for.
     /// True: a play never counts against itself, and each server's limit sees only its own plays.
     /// False: a seek would be refused by the limit its own play fills.

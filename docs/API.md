@@ -1090,9 +1090,9 @@ Takes a connection's word on whether it names this server as its manager. The co
 
 Every link this server writes holds a URL to this route on this server's own loopback address. Jellyfin reads it when a link plays, and the route streams the file from its source. It is anonymous, since Jellyfin's own callers send no token.
 
-### GET /zooid/link/{linkid}?k={secret}
+### GET /zooid/videos/{linkid}?k={secret}
 
-Streams the file a link stands in for, from the source that holds it, for the user who asked to play it. `HEAD` answers the same way without the body. `linkId` is the item's ID on the source, and `k` is the secret this server derives for that link from its own key.
+Streams the video a link stands in for, from the source that holds it, for the user who asked to play it. `HEAD` answers the same way without the body. `linkId` is the item's ID on the source, and `k` is the secret this server derives for that link from its own key.
 
 The route answers only this server itself.
 
@@ -1112,6 +1112,17 @@ A cached link plays from the link cache and asks nothing of the source. Otherwis
 | `502` | The source could not be reached |
 | `503` | The server the link points to is not set up or is turned off |
 | Other | The status the source answered with |
+
+### GET /zooid/audio/{linkid}?k={secret}
+
+Streams the song a link stands in for, with the same checks and answers as `GET /zooid/videos/{linkid}`. Each route answers `404` for a link of the other kind, so a song is always read here.
+
+### GET /zooid/link/{linkid}?k={secret}
+
+!!! warning "Deprecated"
+    A later feature release removes this route. Use `GET /zooid/videos/{linkid}`.
+
+Answers exactly as `GET /zooid/videos/{linkid}` does, for a video's `.strm` that holds this address. **Sync content** rewrites such a link to `/zooid/videos/`. The first read after the server starts is logged as a warning that names the link.
 
 ## Connections Routes
 

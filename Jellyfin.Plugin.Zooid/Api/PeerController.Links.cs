@@ -75,7 +75,7 @@ public partial class PeerController
         if (verdict.ViewerId is { } viewer && !fill && !head)
         {
             // The limits are checked again under the lock that opens the stream.
-            var handle = sessions.TryOpen(peer.Key, viewer, verdict.Item.Id, peer.LinkMaxStreams, out var started);
+            var handle = sessions.TryOpen(peer.Key, viewer, LinkSessions.CountedAs(verdict.Item.Id, verdict.Item.Path), peer.LinkMaxStreams, out var started);
             if (handle is null)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.LinkSourceLimitReached));
@@ -211,12 +211,20 @@ public partial class PeerController
             // The stream reads the file itself, so an unreadable size is left out.
         }
 
+        // The song before this one still counts, and is not another stream the caller should avoid.
+        var inUse = sessions?.CountForPeer(peer.Key) ?? 0;
+        if (inUse > 0 && verdict.ViewerId is { } listener && LinkPaths.IsSong(verdict.Item.Path)
+            && sessions!.IsActive(peer.Key, listener, LinkSessions.CountedAs(verdict.Item.Id, verdict.Item.Path)))
+        {
+            inUse--;
+        }
+
         return Ok(new LinkStreamCheckResponse
         {
             Allowed = true,
             ItemId = verdict.Item.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture),
             Size = size,
-            StreamsInUse = sessions?.CountForPeer(peer.Key) ?? 0,
+            StreamsInUse = inUse,
             StreamLimit = Math.Max(0, peer.LinkMaxStreams),
             DownloadAllowed = request.Download,
             Compatibility = peer.LinkCompatibility,

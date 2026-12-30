@@ -654,7 +654,7 @@ def interrupt_round(creds, apis, storage):
         except AssertionError:
             pass
     if storage == "link":
-        from_route = lambda path: os.path.exists(path) and "/Zooid/Link/" in open(path, encoding="utf-8").read()
+        from_route = lambda path: os.path.exists(path) and "/Zooid/Videos/" in open(path, encoding="utf-8").read()
         expect(from_route(strm("Small")) and from_route(strm("Big")), "n2 with n1 down: the removed link and the emptied link were written again")
     held_rows = [r for r in rows(child, tag) if "Small" in (r.get("SourcePath") or "")]
     on_disk = lambda r: os.path.exists(os.path.join(movies_dir("n2"), os.path.relpath(r["LocalPath"], "/media/Movies")))

@@ -212,7 +212,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `ZooidDepotController` | `/zooid/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
 | `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
 | `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
-| `LinkController` | `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
+| `LinkController` | `/zooid/videos`, `/zooid/audio`, `/zooid/link` (deprecated) | This server only, with the link's secret | The address a `.strm` holds |
 | `ZooidManageController` | `/zooid/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
 | `ManagedController` | `/zooid/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
@@ -321,7 +321,7 @@ A change travels as a hint that names the object, never the value. The receiver 
 
 ## Links
 
-A link is a `.strm` holding an address on the linking server itself, `/zooid/link/{linkid}?k={secret}`. The secret is an HMAC keyed by `zooid-link.key` in Jellyfin's data folder, so no credential for the source is ever written to a file.
+A link is a `.strm` holding an address on the linking server itself, `/zooid/videos/{linkid}?k={secret}` for a video and `/zooid/audio/{linkid}?k={secret}` for a song. The secret is an HMAC keyed by `zooid-link.key` in Jellyfin's data folder, so no credential for the source is ever written to a file.
 
 | Step | Where |
 | :--- | :--- |

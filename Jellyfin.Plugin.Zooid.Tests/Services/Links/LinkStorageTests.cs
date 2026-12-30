@@ -139,7 +139,7 @@ public sealed class LinkStorageTests : IDisposable
         var url = _files.UrlFor("abc");
         var key = url[(url.IndexOf("?k=", StringComparison.Ordinal) + 3)..];
 
-        Assert.StartsWith("http://127.0.0.1:8096/Zooid/Link/abc?k=", url, StringComparison.Ordinal);
+        Assert.StartsWith("http://127.0.0.1:8096/Zooid/Videos/abc?k=", url, StringComparison.Ordinal);
         Assert.True(_files.SecretMatches("abc", key));
         Assert.False(_files.SecretMatches("abd", key));
         Assert.False(_files.SecretMatches("abc", key + "x"));

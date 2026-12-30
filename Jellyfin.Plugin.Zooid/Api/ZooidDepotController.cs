@@ -177,7 +177,7 @@ public class ZooidDepotController : ControllerBase
         // A HEAD reads no bytes, so it opens no stream and does not count as a read.
         if (!HttpMethods.IsHead(Request.Method))
         {
-            var handle = _sessions.TryOpen(caller.Key, viewerId, StreamIdOf(fileId), caller.LinkMaxStreams);
+            var handle = _sessions.TryOpen(caller.Key, viewerId, LinkSessions.CountedAs(StreamIdOf(fileId), path), caller.LinkMaxStreams);
             if (handle is null)
             {
                 return StatusCode(StatusCodes.Status429TooManyRequests, ReasonText.Of(TranslationKeys.PoolStreamLimitReached));

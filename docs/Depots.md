@@ -219,6 +219,6 @@ The **Statistics** page shows the pool space of this server and of each connecti
 ## Limitations
 
 * **The source must answer.** A holder stands in only while the link's own server can give the file's piece list, or gave it in the last 10 minutes.
-* **Only links fill.** A holder fills only titles in its own libraries mapped as **Link**, which hold video only.
+* **Only links fill.** A holder fills only titles in its own libraries mapped as **Link**, which hold video and songs only.
 * **Each holder plans from what it knows.** Holders that link different titles, or know different connections, can plan different spreads.
 * **No downloads.** Jellyfin's **Download** button and the media probe never read from a holder.

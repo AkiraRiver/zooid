@@ -19,6 +19,18 @@ public sealed class LinkSessions
     /// <summary>How long a stream still counts after its last request ended.</summary>
     public static readonly TimeSpan Linger = TimeSpan.FromSeconds(90);
 
+    /// <summary>The item every song of one viewer is counted under.</summary>
+    private static readonly Guid Songs = new("5f0c4a1e-6d2b-4c39-9b7e-2a8d1e3f7c60");
+
+    /// <summary>
+    /// The item a stream is counted under. Each video is its own, and all of a viewer's songs are one, since a
+    /// song still counts while it lingers and the next one would trip the limit.
+    /// </summary>
+    /// <param name="itemId">The item streamed.</param>
+    /// <param name="path">The path of its file.</param>
+    /// <returns>The ID to count it under.</returns>
+    public static Guid CountedAs(Guid itemId, string? path) => LinkPaths.IsSong(path) ? Songs : itemId;
+
     private readonly Func<DateTime> _now;
     private readonly object _lock = new();
     private readonly Dictionary<(string Peer, string Viewer, Guid Item), Stream> _streams = new();

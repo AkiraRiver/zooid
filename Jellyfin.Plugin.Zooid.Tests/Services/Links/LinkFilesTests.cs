@@ -57,10 +57,41 @@ public sealed class LinkFilesTests : IDisposable
 
         var url = files.UrlFor("abc123");
 
-        Assert.StartsWith(LinkTestFiles.Address + "/Zooid/Link/abc123?k=", url, StringComparison.Ordinal);
+        Assert.StartsWith(LinkTestFiles.Address + "/Zooid/Videos/abc123?k=", url, StringComparison.Ordinal);
         var secret = url[(url.IndexOf("?k=", StringComparison.Ordinal) + 3)..];
         Assert.Equal(43, secret.Length);
         Assert.DoesNotContain(secret, c => c is '=' or '+' or '/');
+    }
+
+    /// <summary>
+    /// A song's link holds the audio route, and is not current while it holds the video route.
+    /// True: every song is read at Zooid/Audio, and one written otherwise is rewritten by sync.
+    /// False: a song would be read at the video route, which answers 404 for it.
+    /// </summary>
+    [Fact]
+    public void Song_IsWrittenAtTheAudioRoute()
+    {
+        var files = LinkTestFiles.Create(_dir);
+        var path = Path.Combine(_dir, "Song.strm");
+
+        files.Write(path, "abc123", replace: false, song: true);
+
+        Assert.StartsWith(LinkTestFiles.Address + "/Zooid/Audio/abc123?k=", LinkFiles.ReadUrl(path), StringComparison.Ordinal);
+        Assert.True(files.IsCurrent(path, "abc123", song: true));
+        Assert.False(files.IsCurrent(path, "abc123"));
+    }
+
+    /// <summary>
+    /// The URL's path holds a /Videos/ segment.
+    /// True: a plugin that buffers answers but skips Jellyfin's video paths lets a link stream.
+    /// False: the whole film would be held in memory before the player gets a byte.
+    /// </summary>
+    [Fact]
+    public void UrlFor_Path_HoldsAVideosSegment()
+    {
+        var url = LinkTestFiles.Create(_dir).UrlFor("abc123");
+
+        Assert.Contains("/Videos/", new Uri(url).AbsolutePath, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -234,7 +265,7 @@ public sealed class LinkFilesTests : IDisposable
     /// <param name="content">The file's text.</param>
     /// <param name="expected">The URL read, or null.</param>
     [Theory]
-    [InlineData("http://a/Zooid/Link/x?k=y\n", "http://a/Zooid/Link/x?k=y")]
+    [InlineData("http://a/Zooid/Videos/x?k=y\n", "http://a/Zooid/Videos/x?k=y")]
     [InlineData("\n\n# a note\n  http://a/one  \nhttp://a/two\n", "http://a/one")]
     [InlineData("\thttp://a/\ttabbed\r\n", "http://a/tabbed")]
     [InlineData("", null)]
@@ -259,10 +290,15 @@ public sealed class LinkFilesTests : IDisposable
     [Theory]
     [InlineData(null, false)]
     [InlineData("", false)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/zooid/videos/abc?k=s", true)]
     [InlineData("http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
-    [InlineData("http://127.0.0.1:8096/zooid/link/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Audio/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/Audio/abc/stream", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Linker/abc", false)]
-    [InlineData("http://127.0.0.1:8096/Zooid/Link", false)]
+    [InlineData("http://127.0.0.1:8096/Videos/abc/stream", false)]
+    [InlineData("http://127.0.0.1:8096/Zooid/VideosExtra/abc", false)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Videos", false)]
     [InlineData("http://example.invalid/stream.m3u8", false)]
     public void PointsAtLinkRoute_NeedsTheRouteSegment(string? url, bool expected)
     {
@@ -280,11 +316,12 @@ public sealed class LinkFilesTests : IDisposable
     /// <param name="content">The file's text, or null for no file.</param>
     /// <param name="expected">Whether it is this plugin's link.</param>
     [Theory]
-    [InlineData("Own.strm", "http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
-    [InlineData("Own.STRM", "http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
+    [InlineData("Own.strm", "http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
+    [InlineData("Legacy.strm", "http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
+    [InlineData("Own.STRM", "http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
     [InlineData("Users.strm", "http://example.invalid/stream", false)]
     [InlineData("Empty.strm", "", false)]
-    [InlineData("Video.mkv", "http://127.0.0.1:8096/Zooid/Link/abc?k=s", false)]
+    [InlineData("Video.mkv", "http://127.0.0.1:8096/Zooid/Videos/abc?k=s", false)]
     [InlineData("Missing.strm", null, false)]
     public void IsOwnLink_OnlyAStrmAtTheLinkRoute(string name, string? content, bool expected)
     {

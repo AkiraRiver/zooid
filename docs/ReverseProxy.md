@@ -3,7 +3,7 @@
 Zooid runs inside Jellyfin, so a proxy that serves Jellyfin well mostly serves Zooid too. Servers sign each call and each answer, though, so the proxy must pass Zooid's calls through unchanged. This page lists what that takes.
 
 !!! info "Links never go through the proxy"
-    A linked file's `.strm` points at Jellyfin's own loopback address, such as `http://127.0.0.1:8096/zooid/link/...`. Jellyfin reads it directly, and the link route refuses any request that came through a proxy. Nothing on this page applies to it.
+    A linked file's `.strm` points at Jellyfin's own loopback address, such as `http://127.0.0.1:8096/zooid/videos/...` or `http://127.0.0.1:8096/zooid/audio/...`. Jellyfin reads it directly, and the link route refuses any request that came through a proxy. Nothing on this page applies to it.
 
 ## What the Proxy Must Keep
 

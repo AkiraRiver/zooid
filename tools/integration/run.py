@@ -1487,7 +1487,7 @@ def scenario_links(creds, apis):
                    "the .nfo carries the source's plot, year, and genre")
         with open(link, encoding="utf-8") as f:
             url = f.read().strip()
-        expect(url.startswith("http://127.0.0.1:8096/Zooid/Link/") and "?k=" in url, "the .strm holds a loopback URL with a secret")
+        expect(url.startswith("http://127.0.0.1:8096/Zooid/Videos/") and "?k=" in url, "the .strm holds a loopback URL with a secret")
         expect(os.path.exists(os.path.join(STATE, "media", "local", "Movies", "Only A (2021)", "Only A (2021).mp4")), "the copied film is untouched")
 
         wait_until(lambda: find_item(local, "Movie", needle) is not None, 150, "local lists the linked film")
@@ -1508,16 +1508,16 @@ def scenario_links(creds, apis):
 
         # Per user: the source's own rules decide, and a refusal shows at PlaybackInfo.
         details = local.get(f"/Users/{lu}/Items/{item['Id']}")
-        expect(all("/Zooid/Link/" not in (m.get("Path") or "") for m in details.get("MediaSources") or []),
+        expect(all("/Zooid/Videos/" not in (m.get("Path") or "") for m in details.get("MediaSources") or []),
                "an item's details never show the link's URL")
         wrong = run(["docker", "exec", "zooid-it-local", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", url.split("?k=")[0] + "?k=wrong"], capture=True, check=False)
         expect(wrong.stdout.strip() == "403", "the link URL refuses local itself when the secret is wrong")
         proxied = run(["docker", "exec", "zooid-it-local", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "X-Forwarded-For: 203.0.113.9", url], capture=True, check=False)
         expect(proxied.stdout.strip() == "403", "the link URL refuses a request that came through a proxy, even with the right secret")
         status, body = local.call("GET", f"/Items/{item['Id']}/File", raw=True)
-        expect(status == 403 and b"Zooid/Link" not in body, f"/Items/{{id}}/File refuses the link and never hands out its secret ({status})")
+        expect(status == 403 and b"Zooid/Videos" not in body, f"/Items/{{id}}/File refuses the link and never hands out its secret ({status})")
         status, body = local.call("GET", f"/Items/{item['Id']}/Download", raw=True)
-        expect(status == 200 and b"Zooid/Link" not in body, f"/Items/{{id}}/Download sends the file, never the link or its secret ({status})")
+        expect(status == 200 and b"Zooid/Videos" not in body, f"/Items/{{id}}/Download sends the file, never the link or its secret ({status})")
         viewer = Api("local-viewer", SERVERS["local"]["port"], "viewer-device")
         _, auth = viewer.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
         viewer.token = auth["AccessToken"]
@@ -2142,7 +2142,7 @@ def scenario_link_download(creds, apis):
         status, _, body = http(local, "GET", path, {"Range": "bytes=1000-1999"})
         expect(status == 206 and body == data[1000:2000], f"a download resumes from a range ({status})")
         status, _, body = http(local, "GET", f"/Items/{film.item['Id']}/File")
-        expect(status == 403 and b"/Zooid/Link/" not in body, f"Jellyfin's file route still refuses a link ({status})")
+        expect(status == 403 and b"/Zooid/Videos/" not in body, f"Jellyfin's file route still refuses a link ({status})")
 
         a.post(f"/Users/{au}/Policy", dict(source_policy, EnableContentDownloading=False), expect=204)
         status, _, body = http(local, "GET", path)
@@ -2865,6 +2865,35 @@ def scenario_link_hls(creds, apis):
         film.teardown()
 
 
+def scenario_link_legacy_route(creds, apis):
+    """A link holding the /Zooid/Link address plays, and the next sync writes it with the /Zooid/Videos address."""
+    film = LinkedFilm(creds, apis).setup()
+    try:
+        with open(film.link, encoding="utf-8") as f:
+            good = f.read()
+        legacy = good.replace("/Zooid/Videos/", "/Zooid/Link/")
+        expect(legacy != good, "the link is written with the /Zooid/Videos address")
+        with open(film.link, "w", encoding="utf-8") as f:
+            f.write(legacy)
+        film.local.post(f"/Items/{film.item['Id']}/Refresh?metadataRefreshMode=FullRefresh", None, expect=204)
+        wait_scans_idle(film.local)
+        status, _ = film.play_info()
+        expect(status == 200, f"a link with the /Zooid/Link address is offered for playback ({status})")
+        got = in_local(legacy.strip())
+        expect(got == "200", f"the /Zooid/Link address answers with the file ({got})")
+        status, body = film.local.call("GET", f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}", raw=True)
+        expect(status == 200 and body == film.original(), f"it plays through Jellyfin byte for byte ({status})")
+        run_task(film.local, "ZooidUpdateTables")
+        run_task(film.local, "ZooidDownloadContent")
+        with open(film.link, encoding="utf-8") as f:
+            expect(f.read() == good, "the next sync writes it with the /Zooid/Videos address")
+        film.play_info()
+        status, body = film.local.call("GET", f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}", raw=True)
+        expect(status == 200 and body == film.original(), f"it plays after the rewrite ({status})")
+    finally:
+        film.teardown()
+
+
 def scenario_link_hostile(creds, apis):
     """Requests built to misuse links or their routes are refused, and none of them errors."""
     film = LinkedFilm(creds, apis).setup()
@@ -2872,16 +2901,16 @@ def scenario_link_hostile(creds, apis):
         film.play_info()
         with open(film.link, encoding="utf-8") as f:
             url = f.read().strip()
-        link_id = url.split("/Zooid/Link/")[1].split("?")[0]
+        link_id = url.split("/Zooid/Videos/")[1].split("?")[0]
         secret = url.split("?k=")[1]
-        prefix = url.split("/Zooid/Link/")[0]
+        prefix = url.split("/Zooid/Videos/")[0]
         cases = {
-            "a path climbing out of the route": (prefix + "/Zooid/Link/..%2F..%2FSystem%2FInfo?k=" + secret, "403"),
-            "a link id that is not a row": (prefix + "/Zooid/Link/" + "0" * 32 + "?k=" + secret, "403"),
-            "a very long link id": (prefix + "/Zooid/Link/" + "a" * 3000 + "?k=x", "403"),
-            "no secret": (prefix + "/Zooid/Link/" + link_id, "403"),
-            "the secret of another link": (prefix + "/Zooid/Link/" + link_id[::-1] + "?k=" + secret, "403"),
-            "an empty secret": (prefix + "/Zooid/Link/" + link_id + "?k=", "403"),
+            "a path climbing out of the route": (prefix + "/Zooid/Videos/..%2F..%2FSystem%2FInfo?k=" + secret, "403"),
+            "a link id that is not a row": (prefix + "/Zooid/Videos/" + "0" * 32 + "?k=" + secret, "403"),
+            "a very long link id": (prefix + "/Zooid/Videos/" + "a" * 3000 + "?k=x", "403"),
+            "no secret": (prefix + "/Zooid/Videos/" + link_id, "403"),
+            "the secret of another link": (prefix + "/Zooid/Videos/" + link_id[::-1] + "?k=" + secret, "403"),
+            "an empty secret": (prefix + "/Zooid/Videos/" + link_id + "?k=", "403"),
         }
         for label, (target, code) in cases.items():
             got = in_local(target)
@@ -2895,13 +2924,13 @@ def scenario_link_hostile(creds, apis):
         expect(got in ("200", "206", "416"), f"a malformed Range is answered, not failed ({got})")
         got = in_local("-I", url)
         expect(got in ("200", "206"), f"HEAD on a link with a live grant answers ({got})")
-        status, _, _ = http(film.local, "GET", "/Zooid/Link/" + link_id + "?k=" + secret)
+        status, _, _ = http(film.local, "GET", "/Zooid/Videos/" + link_id + "?k=" + secret)
         expect(status == 403, f"the right link and secret from outside the server are refused ({status})")
         for route, body in (("Peer/Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Manage/Cache", {"PoolSharePercent": 100})):
             status, _ = film.local.call("POST", f"/Zooid/{route}", body)
             expect(status == 403, f"an unsigned call to {route} is refused ({status})")
         status, _, body = http(film.local, "GET", f"/Items/{film.item['Id']}/Download")
-        expect(status == 200 and b"/Zooid/Link/" not in body, f"downloading a link sends the file, never the .strm ({status})")
+        expect(status == 200 and b"/Zooid/Videos/" not in body, f"downloading a link sends the file, never the .strm ({status})")
         logs = run(["docker", "logs", "--since", "3m", "zooid-it-local"], capture=True, check=False)
         errors = [l for l in (logs.stdout + logs.stderr).splitlines() if "[ERR]" in l and ("Link" in l or "Zooid" in l)]
         expect(not errors, f"none of those requests logged an error ({errors[:2]})")
@@ -3257,17 +3286,22 @@ def scenario_link_fallback(creds, apis):
         film.teardown()
 
 
-def scenario_link_universal_audio(creds, apis):
-    """An audio link plays through universal audio without the client ever being sent to the link's URL."""
+def scenario_link_songs(creds, apis):
+    """Songs in a Music library link at /Zooid/Audio with their details, play on every audio route, and never hand out the link."""
     a, local = apis["source-a"], apis["local"]
     lu = creds["servers"]["local"]["userId"]
-    track = f"Tone {uuid.uuid4().hex[:6]}"
-    source_dir = os.path.join(STATE, "media", "source-a", "Music", "Test Artist", "Test Album")
+    tag = uuid.uuid4().hex[:6]
+    album, artist = f"Album {tag}", f"Artist {tag}"
+    tracks = [f"Tone {tag} {n}" for n in (1, 2)]
+    source_dir = os.path.join(STATE, "media", "source-a", "Music", artist, album)
     local_dir = os.path.join(STATE, "media", "local", "Music")
     os.makedirs(source_dir, exist_ok=True)
     os.makedirs(local_dir, exist_ok=True)
-    ffmpeg(source_dir, "-f", "lavfi", "-i", "sine=frequency=440:duration=8", "-c:a", "libmp3lame", "-b:a", "128k",
-           "-metadata", f"title={track}", "-metadata", "artist=Test Artist", "-metadata", "album=Test Album", f"/out/01 - {track}.mp3")
+    for number, track in enumerate(tracks, 1):
+        ffmpeg(source_dir, "-f", "lavfi", "-i", f"sine=frequency={440 * number}:duration=8", "-f", "lavfi", "-i", "color=c=red:s=96x96:r=1:d=1",
+               "-map", "0:a", "-map", "1:v", "-c:v", "mjpeg", "-disposition:v", "attached_pic", "-id3v2_version", "3",
+               "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", f"title={track}", "-metadata", f"artist={artist}",
+               "-metadata", f"album_artist={artist}", "-metadata", f"album={album}", "-metadata", f"track={number}", f"/out/0{number} - {track}.mp3")
     options = {"LibraryOptions": {"EnableInternetProviders": False, "EnableRealtimeMonitor": False, "SaveLocalMetadata": False}}
 
     def music_library(api):
@@ -3278,18 +3312,27 @@ def scenario_link_universal_audio(creds, apis):
             folder = next(f for f in api.get("/Library/VirtualFolders") if f["Name"] == "Music")
         return folder["ItemId"]
 
-    def find_track(api):
-        """Returns the audio track, or None when it is not listed."""
-        items = api.get("/Items?IncludeItemTypes=Audio&Recursive=true&Fields=Path")["Items"]
-        return next((i for i in items if track in (i.get("Name") or "") or track in (i.get("Path") or "")), None)
+    def songs(api):
+        """Returns this run's songs by track number of their file."""
+        items = api.get("/Items?IncludeItemTypes=Audio&Recursive=true&Fields=Path,MediaSources")["Items"]
+        return {n: i for n in (1, 2) for i in items if f"0{n} - {tracks[n - 1]}" in (i.get("Path") or "")}
+
+    def described():
+        """Returns the local songs once both have their artist and length."""
+        found = songs(local)
+        return found if len(found) == 2 and all(i.get("RunTimeTicks") and i.get("Artists") for i in found.values()) else None
 
     try:
         a_music, local_music = music_library(a), music_library(local)
         a.post("/Library/Refresh", None, expect=204)
-        wait_until(lambda: find_track(a) is not None, 150, "source-a lists the track")
+        wait_until(lambda: len(songs(a)) == 2, 150, "source-a lists the songs")
+        wait_scans_idle(a)
         configure_server(creds, a, "source-a", ["local"], {"local": "Pull"})
         set_linking(a, "local", True)
         offer(creds, a, "local", a_music)
+        config = plugin_config(a)
+        next(e for e in config["Servers"] if e["Name"] == "local")["LinkMaxStreams"] = 1
+        save_plugin_config(a, config)
         configure_local(creds, local, ["source-a"], FullScanIntervalHours=0)
         config = plugin_config(local)
         entry = next(e for e in config["Servers"] if e["Name"] == "source-a")
@@ -3300,22 +3343,60 @@ def scenario_link_universal_audio(creds, apis):
         save_plugin_config(local, config)
         run_task(local, "ZooidUpdateTables")
         run_task(local, "ZooidDownloadContent")
-        # Jellyfin plays only video from a .strm, so a track in a Link mapping is copied instead.
-        link = os.path.join(local_dir, "Test Artist", "Test Album", f"01 - {track}.strm")
-        copy = os.path.join(local_dir, "Test Artist", "Test Album", f"01 - {track}.mp3")
-        expect(not os.path.exists(link) and os.path.exists(copy), "a track in a Link mapping is copied, never linked")
-        rows = [r for r in all_rows(local) if track in r["SourcePath"]]
-        expect(rows and rows[0]["StorageMode"] == "Copy", f"its row is a copy ({[r['StorageMode'] for r in rows]})")
+        links = [os.path.join(local_dir, artist, album, f"0{n} - {t}.strm") for n, t in enumerate(tracks, 1)]
+        for link in links:
+            expect(os.path.exists(link) and not os.path.exists(link[:-5] + ".mp3"), f"{os.path.basename(link)} is a link with no copy")
+            with open(link, encoding="utf-8") as f:
+                text = f.read()
+            expect("/Zooid/Audio/" in text, "it holds the /Zooid/Audio address")
+        expect(in_local(text.strip().replace("/Zooid/Audio/", "/Zooid/Videos/")) == "404", "the video route does not serve a song")
+        expect(in_local(text.strip()) == "403", "the audio route refuses a song nobody asked to play")
+        run_task(local, "ZooidUpdateTables")
+        rows = [r for r in all_rows(local) if tag in r["SourcePath"]]
+        expect(len(rows) == 2 and all(r["StorageMode"] == "Link" and r["Status"] == "Synced" for r in rows),
+               f"both rows stay settled links on the next sync ({[(r['StorageMode'], r['Status']) for r in rows]})")
+
         local.post("/Library/Refresh", None, expect=204)
-        wait_until(lambda: find_track(local) is not None, 150, "local lists the copied track")
-        item = find_track(local)
-        with open(os.path.join(source_dir, f"01 - {track}.mp3"), "rb") as f:
-            original = f.read()
-        for label, extra in (("with redirection left out", ""), ("with redirection asked for", "&EnableRedirection=true")):
-            status, headers, body = http(local, "GET", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3&EnableRemoteMedia=true{extra}")
-            location = headers.get("Location") or headers.get("location") or ""
-            expect(status in (200, 206) and body == original and "Zooid/Link" not in location,
-                   f"universal audio {label} plays the track itself ({status}, {len(body)} of {len(original)} bytes)")
+        wait_until(described, 180, "local shows both songs with their details")
+        for number, item in described().items():
+            expect(item["Name"] == tracks[number - 1] and item.get("Artists") == [artist] and item.get("AlbumArtist") == artist
+                   and item.get("Album") == album and item.get("IndexNumber") == number,
+                   f"song {number} has its title, artist, album and number ({item['Name']}, {item.get('Artists')}, {item.get('Album')}, {item.get('IndexNumber')})")
+            expect(all("Zooid" not in (s.get("Path") or "") for s in item.get("MediaSources") or []), "no response names the link's address")
+
+        def album_ready():
+            """Whether the album took its artist and cover from its songs."""
+            found = next((i for i in local.get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true")["Items"] if i["Name"] == album), None)
+            return found is not None and found.get("AlbumArtist") == artist and "Primary" in (found.get("ImageTags") or {})
+        wait_until(album_ready, 120, "the album has its artist and cover")
+
+        items = described()
+        for number, item in items.items():
+            with open(os.path.join(source_dir, f"0{number} - {tracks[number - 1]}.mp3"), "rb") as f:
+                original = f.read()
+            for label, path in (
+                    ("the file route", f"/Items/{item['Id']}/File"),
+                    ("the stream route with no playback request", f"/Audio/{item['Id']}/stream?static=true"),
+                    ("universal audio", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3"),
+                    ("universal audio asked to redirect", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3&EnableRemoteMedia=true&EnableRedirection=true")):
+                status, headers, body = http(local, "GET", path)
+                location = headers.get("Location") or headers.get("location") or ""
+                expect(status in (200, 206) and body == original and "Zooid" not in location,
+                       f"song {number} plays from {label} under a limit of one stream ({status}, {len(body)} of {len(original)} bytes)")
+        for label, path in (("the audio route", f"/Audio/{items[1]['Id']}/stream.mp3"), ("the video route", f"/Videos/{items[1]['Id']}/stream?static=true")):
+            status, _, body = http(local, "GET", path)
+            expect(b"Zooid" not in body and b"?k=" not in body, f"{label} never hands out the link ({status}, {len(body)} bytes)")
+        for method, payload in (("GET", None), ("POST", {"MediaSourceId": items[1]["Id"], "DeviceProfile": {"DirectPlayProfiles": [{"Type": "Audio", "Container": "mp3"}], "TranscodingProfiles": []}})):
+            status, info = local.call(method, f"/Items/{items[1]['Id']}/PlaybackInfo?UserId={lu}", payload)
+            sources = (info or {}).get("MediaSources") or []
+            expect(status == 200 and [s["Id"] for s in sources] == [items[1]["Id"]] and "Zooid" not in json.dumps(info),
+                   f"playback info by {method} offers the song alone, with no address ({status}, {len(sources)} source(s))")
+        after = described()
+        expect(after is not None and after[1].get("Artists") == [artist] and after[1].get("Album") == album, "the song keeps its details after it plays")
+        status, _, body = http(local, "GET", f"/Audio/{items[1]['Id']}/universal?UserId={lu}&Container=aac&AudioCodec=aac&TranscodingContainer=aac&TranscodingProtocol=http&MaxStreamingBitrate=64000")
+        expect(status == 200 and len(body) > 1000 and b"Zooid" not in body[:2000], f"a song transcodes ({status}, {len(body)} bytes)")
+        status = in_local(f"http://127.0.0.1:8096/Audio/{items[1]['Id']}/stream?static=true")
+        expect(status in ("401", "403"), f"a request with no user is refused ({status})")
     finally:
         configure_server(creds, a, "source-a", [])
         shutil.rmtree(os.path.join(STATE, "media", "source-a", "Music"), ignore_errors=True)
@@ -3512,7 +3593,7 @@ def scenario_chaos_fuzz_routes(creds, apis):
     import random as _random
     rng = _random.Random(99)
     targets = ["/Zooid/Peer/Stream/Check", "/Zooid/Peer/Playback", "/Zooid/Manage/Cache", "/Zooid/PromoteItems"]
-    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Link/{g}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
+    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Videos/{g}", "/Zooid/Videos/{g}?k={s}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
     values = [None, 0, -1, 2**63, 1.5, True, "", " ", "x" * 70000, "\u0000‮", "../../etc/passwd", [], {}, [1, "a"], {"a": {"b": {"c": []}}}, "00000000-0000-0000-0000-000000000000"]
     fields = ["ServerId", "ItemId", "UserId", "SourceUserId", "SessionKey", "Event", "PositionTicks", "PoolSharePercent", "LinkCachePath", "SourceItemIds", "PlayMethod", "IsPaused"]
     statuses = {}
@@ -4164,6 +4245,7 @@ SCENARIOS = [
     ("links: a link is not passed on to a third server", scenario_link_not_reshared),
     ("links: transcoding a link to HLS", scenario_link_hls),
     ("links: hostile requests are refused", scenario_link_hostile),
+    ("links: a link holding the other route plays and is rewritten", scenario_link_legacy_route),
     ("links: a source that is down", scenario_link_source_down),
     ("links: restarts keep links working", scenario_link_restarts),
     ("connections: a restart after a failed scan keeps every connection", scenario_restart_keeps_failed_scan),
@@ -4174,7 +4256,7 @@ SCENARIOS = [
     ("links: a full disk never stops links", scenario_link_full_disk),
     ("links: parallel streams respect the limit", scenario_link_parallel_limit),
     ("links: a second source stands in when the first cannot", scenario_link_fallback),
-    ("links: universal audio never redirects to a link", scenario_link_universal_audio),
+    ("links: songs link at the audio route, show their details and play", scenario_link_songs),
     ("links: subtitles inside an MKV", scenario_link_embedded_subtitles),
     ("chaos: the source is killed mid-stream", scenario_chaos_kill_source_midstream),
     ("chaos: tampered, emptied, and deleted links", scenario_chaos_tampered_links),

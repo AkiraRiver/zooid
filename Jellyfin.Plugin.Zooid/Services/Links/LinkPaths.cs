@@ -14,13 +14,37 @@ public static class LinkPaths
     /// <summary>The extension of a link, with its dot.</summary>
     public const string Extension = ".strm";
 
+    /// <summary>The extensions of the files linked as songs, none of which Jellyfin reads as a video.</summary>
+    private static readonly HashSet<string> SongExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".aac", ".aif", ".aiff", ".alac", ".ape", ".dsf", ".flac", ".m4a", ".mka", ".mp2", ".mp3", ".mpc", ".oga", ".ogg", ".opus", ".wav", ".wma", ".wv"
+    };
+
+    /// <summary>Whether a file a link stands in for is a song, told by its extension, so a row and its link always agree.</summary>
+    /// <param name="path">The file's path on the source, or the path its copy would have.</param>
+    /// <returns><c>true</c> for a song, and <c>false</c> for a video or no path.</returns>
+    public static bool IsSong(string? path)
+        => !string.IsNullOrEmpty(path) && SongExtensions.Contains(Path.GetExtension(path));
+
+    /// <summary>Whether a source item is a song that can be held as a link in a Music library here.</summary>
+    /// <param name="item">The source item to judge, or null.</param>
+    /// <returns><c>true</c> when it is such a song.</returns>
+    public static bool IsLinkableSong(BaseItemDto? item)
+        => item?.Type is BaseItemDto_Type.Audio && IsSong(item.Path);
+
     /// <summary>
-    /// Whether a source item can be held as a link, which only video can. Jellyfin serves an audio or
-    /// book .strm as a plain file, which would hand a player the link's secret.
+    /// Whether a source item can be held as a link, which video and songs can. Jellyfin serves an
+    /// audiobook's .strm as a plain file, which would hand a player the link's secret. A song
+    /// streams from <see cref="LinkSongSource"/>, and Jellyfin reads a .strm as a song only in a Music library, so a song also needs one here.
     /// </summary>
     /// <param name="item">The source item to judge, or null.</param>
+    /// <param name="musicLibrary">Whether the library here that would hold the link is a Music library.</param>
     /// <returns><c>true</c> when it can be a link.</returns>
-    public static bool CanLink(BaseItemDto item)
+    public static bool CanLink(BaseItemDto item, bool musicLibrary = false)
+        => IsVideo(item) || (musicLibrary && IsLinkableSong(item));
+
+    /// <summary>Whether a source item is a kind of video that can be a link.</summary>
+    private static bool IsVideo(BaseItemDto? item)
         => item?.Type is BaseItemDto_Type.Movie
             or BaseItemDto_Type.Episode
             or BaseItemDto_Type.Video

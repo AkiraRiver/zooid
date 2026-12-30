@@ -1144,9 +1144,9 @@ public class UpdateSyncTablesTask
             }
         }
 
-        // A copy stays a copy whatever the mapping says, and only video is linked.
+        // A copy stays a copy whatever the mapping says, and only video and songs are linked.
         if (_linkFiles is not null
-            && (existingItem?.StorageMode ?? (LinkPaths.CanLink(source.SourceItem) ? storage : StorageMode.Copy)).IsLink()
+            && (existingItem?.StorageMode ?? (CanLink(source) ? storage : StorageMode.Copy)).IsLink()
             && LinkPaths.LinkPathFor(localPath) is { } linkPath)
         {
             if (existingItem != null)
@@ -1268,7 +1268,7 @@ public class UpdateSyncTablesTask
         if (row.Kept == KeptReason.Pick
             && row.Status == SyncStatus.Synced
             && _linkFiles is not null
-            && LinkPaths.CanLink(source.SourceItem)
+            && CanLink(source)
             && LinkPaths.LinkPathFor(localPath) is not null
             && File.Exists(localPath))
         {
@@ -1280,6 +1280,10 @@ public class UpdateSyncTablesTask
             row.Reason = null;
         }
     }
+
+    /// <summary>Whether a source item can be held as a link in the library its mapping fills. The library's type is read only for a song.</summary>
+    private bool CanLink(ContentRefreshWork source)
+        => LinkPaths.CanLink(source.SourceItem, LinkPaths.IsLinkableSong(source.SourceItem) && MusicLibraries.Holds(_libraryManager, source.Mapping.LocalLibraryId));
 
     /// <summary>Builds the row for a new link, or nothing when the server does not offer links.</summary>
     private async Task<SyncItem?> NewLinkAsync(ContentRefreshWork source, string sourceItemId, string sourcePath, long sourceSize, DateTime sourceCreateDate, string linkPath, ApprovalMode downloadMode, CancellationToken cancellationToken)

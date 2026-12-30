@@ -224,7 +224,7 @@ public sealed class LinkRehomerTests : IDisposable
     private SyncItem Link()
     {
         var path = _store.Media("Film.strm");
-        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Link/" + OldId + "?k=s");
+        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Videos/" + OldId + "?k=s");
         var row = LinkTestTable.Row(OldId, path, sourcePath: "/a/movies/Film.mkv", serverKey: "a");
         row.SourceLibraryId = "lib-a";
         row.Reason = "stale";

@@ -189,7 +189,7 @@ public sealed class ConnectionRowsTests : IDisposable
     private static string WriteLink(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Link/link-1?k=secret");
+        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Videos/link-1?k=secret");
         return path;
     }
 

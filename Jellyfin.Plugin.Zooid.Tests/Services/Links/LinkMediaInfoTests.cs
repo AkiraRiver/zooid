@@ -87,6 +87,25 @@ public sealed class LinkMediaInfoTests
     }
 
     /// <summary>
+    /// A song with a runtime but no artist and no album still lacks its details.
+    /// True: a song whose details could not be read is asked about again.
+    /// False: a song only a probe described would stay without an artist for good.
+    /// </summary>
+    /// <param name="artist">The song's artist, or null.</param>
+    /// <param name="album">The song's album, or null.</param>
+    /// <param name="expected">Whether it lacks its details.</param>
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData("Artist", null, false)]
+    [InlineData(null, "Album", false)]
+    public void Lacks_SongWithoutDetails_IsTrue(string? artist, string? album, bool expected)
+    {
+        var song = new Audio { RunTimeTicks = 1, Album = album, Artists = artist is null ? Array.Empty<string>() : new[] { artist } };
+
+        Assert.Equal(expected, LinkMediaInfo.Lacks(song));
+    }
+
+    /// <summary>
     /// A stream from the source loses its path and delivery address, and its long text is cut to 400 characters.
     /// True: nothing a source sends can point this server at a file or URL, or bloat the database.
     /// False: a source could plant a local path or an address in a link's streams.
@@ -231,8 +250,8 @@ public sealed class LinkMediaInfoTests
     }
 
     /// <summary>
-    /// A description is not applied to an item that is not video, or when it has no details, no runtime, or no streams.
-    /// True: only a full description of a video replaces what a probe would find.
+    /// A description is not applied to an item that is neither video nor a song, or when it has no details, no runtime, or no streams.
+    /// True: only a full description of a video or song replaces what a probe would find.
     /// False: a half empty answer would wipe a link's streams and mark it described.
     /// </summary>
     /// <param name="flaw">What is wrong with the item or the description.</param>
@@ -256,7 +275,7 @@ public sealed class LinkMediaInfoTests
         };
         var movie = new Movie { Id = Guid.NewGuid() };
 
-        var applied = await Info(new FakeClientFactory(), Server()).ApplyAsync(flaw == "not-video" ? new Audio() : movie, description, null, CancellationToken.None);
+        var applied = await Info(new FakeClientFactory(), Server()).ApplyAsync(flaw == "not-video" ? new MediaBrowser.Controller.Entities.AudioBook() : movie, description, null, CancellationToken.None);
 
         Assert.False(applied);
         Assert.Null(movie.RunTimeTicks);

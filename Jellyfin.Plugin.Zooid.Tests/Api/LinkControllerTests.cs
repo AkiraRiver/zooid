@@ -113,7 +113,7 @@ public sealed class LinkControllerTests : IDisposable
         _harness.Content.Upsert(Row(StorageMode.Link));
         _grants.Grant(LinkId, Guid.NewGuid());
 
-        var result = await Controller(files).Get(LinkId, key);
+        var result = await Controller(files).GetVideo(LinkId, key);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeResult>(result).StatusCode);
     }
@@ -129,7 +129,7 @@ public sealed class LinkControllerTests : IDisposable
         var files = Files();
         _grants.Grant(LinkId, Guid.NewGuid());
 
-        var result = await Controller(files).Get(LinkId, SecretOf(files, LinkId));
+        var result = await Controller(files).GetVideo(LinkId, SecretOf(files, LinkId));
 
         Assert.IsType<NotFoundResult>(result);
     }
@@ -146,7 +146,7 @@ public sealed class LinkControllerTests : IDisposable
         _harness.Content.Upsert(Row(StorageMode.Copy));
         _grants.Grant(LinkId, Guid.NewGuid());
 
-        var result = await Controller(files).Get(LinkId, SecretOf(files, LinkId));
+        var result = await Controller(files).GetVideo(LinkId, SecretOf(files, LinkId));
 
         Assert.IsType<NotFoundResult>(result);
     }
@@ -162,7 +162,7 @@ public sealed class LinkControllerTests : IDisposable
         var files = Files();
         _harness.Content.Upsert(Row(StorageMode.Link));
 
-        var result = await Controller(files).Get(LinkId, SecretOf(files, LinkId));
+        var result = await Controller(files).GetVideo(LinkId, SecretOf(files, LinkId));
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeResult>(result).StatusCode);
         Assert.Empty(_harness.PeerPaths);
@@ -186,7 +186,7 @@ public sealed class LinkControllerTests : IDisposable
         var body = new MemoryStream();
         controller.Response.Body = body;
 
-        var result = await controller.Get(LinkId, SecretOf(files, LinkId));
+        var result = await controller.GetVideo(LinkId, SecretOf(files, LinkId));
 
         Assert.IsType<EmptyResult>(result);
         Assert.Equal(sent, body.ToArray());
@@ -206,30 +206,68 @@ public sealed class LinkControllerTests : IDisposable
         _grants.Grant(LinkId, Guid.NewGuid());
         _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.Gone);
 
-        var result = await Controller(files).Get(LinkId, SecretOf(files, LinkId));
+        var result = await Controller(files).GetVideo(LinkId, SecretOf(files, LinkId));
 
         Assert.Equal(StatusCodes.Status410Gone, Assert.IsType<StatusCodeResult>(result).StatusCode);
     }
 
     /// <summary>
-    /// The link route is anonymous, lives under Zooid/Link, and its one action answers GET and HEAD only.
+    /// Each route streams links of its own kind only, and the deprecated route streams videos as the video route does.
+    /// True: a song is always read at Zooid/Audio, a video at Zooid/Videos, and a .strm holding Zooid/Link still plays.
+    /// False: a song's secret would open the video route, or videos holding the deprecated address would stop playing.
+    /// </summary>
+    /// <param name="route">The route read.</param>
+    /// <param name="song">Whether the link stands in for a song.</param>
+    /// <param name="streams">Whether the route streams it.</param>
+    [Theory]
+    [InlineData("video", false, true)]
+    [InlineData("video", true, false)]
+    [InlineData("audio", true, true)]
+    [InlineData("audio", false, false)]
+    [InlineData("legacy", false, true)]
+    [InlineData("legacy", true, false)]
+    public async Task EachRoute_StreamsOnlyItsOwnKind(string route, bool song, bool streams)
+    {
+        var files = Files();
+        _harness.AddPeer();
+        var row = Row(StorageMode.Link);
+        row.SourcePath = song ? "/src/Album/01 Song.flac" : row.SourcePath;
+        _harness.Content.Upsert(row);
+        _grants.Grant(LinkId, Guid.NewGuid());
+        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1 }) };
+        var controller = Controller(files);
+        controller.Response.Body = new MemoryStream();
+        var key = SecretOf(files, LinkId);
+
+#pragma warning disable CS0618 // The deprecated route is still served.
+        var result = await (route switch
+        {
+            "video" => controller.GetVideo(LinkId, key),
+            "audio" => controller.GetAudio(LinkId, key),
+            _ => controller.GetLegacy(LinkId, key)
+        });
+#pragma warning restore CS0618
+
+        Assert.IsType(streams ? typeof(EmptyResult) : typeof(NotFoundResult), result);
+    }
+
+    /// <summary>
+    /// The link routes are anonymous, answer GET and HEAD only, and only Zooid/Link is marked deprecated.
     /// True: Jellyfin's own callers, which send no token, can read a link and nothing can be written through it.
-    /// False: links would not play, or the one anonymous route would accept writes.
+    /// False: links would not play, or an anonymous route would accept writes.
     /// </summary>
     [Fact]
-    public void Get_Route_IsAnonymousAndReadOnly()
+    public void Routes_AreAnonymousAndReadOnly()
     {
         var controller = typeof(LinkController);
         var actions = controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any())
-            .ToList();
+            .ToDictionary(m => Assert.Single(m.GetCustomAttributes<HttpMethodAttribute>().Select(a => a.Template).Distinct())!);
 
-        var action = Assert.Single(actions);
-        Assert.Equal(nameof(LinkController.Get), action.Name);
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal(LinkFiles.Route, controller.GetCustomAttribute<RouteAttribute>()!.Template);
-        Assert.Equal(new[] { "GET", "HEAD" }, action.GetCustomAttributes<HttpMethodAttribute>().SelectMany(a => a.HttpMethods).OrderBy(v => v, StringComparer.Ordinal).ToArray());
-        Assert.All(action.GetCustomAttributes<HttpMethodAttribute>(), a => Assert.Equal("{linkId}", a.Template));
+        Assert.Equal(new[] { "Zooid/Audio/{linkId}", "Zooid/Link/{linkId}", "Zooid/Videos/{linkId}" }, actions.Keys.OrderBy(t => t, StringComparer.Ordinal).ToArray());
+        Assert.All(actions, a => Assert.Equal(new[] { "GET", "HEAD" }, a.Value.GetCustomAttributes<HttpMethodAttribute>().SelectMany(m => m.HttpMethods).OrderBy(v => v, StringComparer.Ordinal).ToArray()));
+        Assert.Equal("Zooid/Link/{linkId}", Assert.Single(actions, a => a.Value.GetCustomAttribute<ObsoleteAttribute>() is not null).Key);
     }
 
     private static DefaultHttpContext Request(string? remote, string? local)

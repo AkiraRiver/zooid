@@ -13,12 +13,11 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
-/// Serves the URL inside every link this server wrote, streaming the file from its source for the user who asked to play it.
+/// Serves the URL inside every link this server wrote, one route for videos and one for songs, streaming the file from its source for the user who asked to play it.
 /// Jellyfin's own callers send no token, so the route answers this server alone and only with the secret this server derives for the link.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
-[Route(LinkFiles.Route)]
 public class LinkController : ControllerBase
 {
     /// <summary>
@@ -78,13 +77,36 @@ public class LinkController : ControllerBase
             && !ProxyHeaders.Any(h => context.Request.Headers.ContainsKey(h));
     }
 
-    /// <summary>Streams the file a link stands in for, from the source that holds it.</summary>
+    /// <summary>Streams the video a link stands in for, from the source that holds it.</summary>
     /// <param name="linkId">The link's ID, which is the item's ID on the source.</param>
     /// <param name="key">The secret the link carries.</param>
     /// <returns>An empty result once the stream is written, or the status that refuses it.</returns>
-    [HttpGet("{linkId}")]
-    [HttpHead("{linkId}")]
-    public async Task<IActionResult> Get([FromRoute] string linkId, [FromQuery(Name = "k")] string? key)
+    [HttpGet(LinkFiles.VideoRoute + "/{linkId}")]
+    [HttpHead(LinkFiles.VideoRoute + "/{linkId}")]
+    public Task<IActionResult> GetVideo([FromRoute] string linkId, [FromQuery(Name = "k")] string? key) => StreamAsync(linkId, key, song: false);
+
+    /// <summary>Streams the song a link stands in for, from the source that holds it.</summary>
+    /// <param name="linkId">The link's ID, which is the item's ID on the source.</param>
+    /// <param name="key">The secret the link carries.</param>
+    /// <returns>An empty result once the stream is written, or the status that refuses it.</returns>
+    [HttpGet(LinkFiles.AudioRoute + "/{linkId}")]
+    [HttpHead(LinkFiles.AudioRoute + "/{linkId}")]
+    public Task<IActionResult> GetAudio([FromRoute] string linkId, [FromQuery(Name = "k")] string? key) => StreamAsync(linkId, key, song: true);
+
+    /// <summary>
+    /// Streams a video as <see cref="GetVideo"/> does, for a .strm that holds the deprecated address.
+    /// The first read since the server started is logged as a warning.
+    /// </summary>
+    /// <param name="linkId">The link's ID, which is the item's ID on the source.</param>
+    /// <param name="key">The secret the link carries.</param>
+    /// <returns>An empty result once the stream is written, or the status that refuses it.</returns>
+    [Obsolete("Use " + LinkFiles.VideoRoute + ". This route is removed in a later feature release.")]
+    [HttpGet(LinkFiles.LegacyRoute + "/{linkId}")]
+    [HttpHead(LinkFiles.LegacyRoute + "/{linkId}")]
+    public Task<IActionResult> GetLegacy([FromRoute] string linkId, [FromQuery(Name = "k")] string? key) => StreamAsync(linkId, key, song: false, legacy: true);
+
+    /// <summary>Checks a request for a link's file and streams it. A link of the other kind is not found, since each route serves its own.</summary>
+    private async Task<IActionResult> StreamAsync(string linkId, string? key, bool song, bool legacy = false)
     {
         if (!FromThisServer(HttpContext))
         {
@@ -99,9 +121,18 @@ public class LinkController : ControllerBase
         }
 
         var row = _table.GetBySourceItemId(linkId);
-        if (row is null || !row.StorageMode.IsLink())
+        if (row is null || !row.StorageMode.IsLink() || LinkPaths.IsSong(row.SourcePath) != song)
         {
             return NotFound();
+        }
+
+        if (legacy && _files.FirstLegacyRead())
+        {
+            _logger.LogWarning(
+                "The link {Path} holds the deprecated address /{Legacy}, which a later release removes. Run Sync content to rewrite links to /{Route}",
+                Siphonophore.Stolon.FormatUtilities.SanitizeForLog(row.LocalPath),
+                LinkFiles.LegacyRoute,
+                LinkFiles.VideoRoute);
         }
 
         // Only a user who asked to play the link, or the probe, may read.

@@ -75,12 +75,12 @@ public class PageRouteTests
         var routes = new List<(string Template, IReadOnlyCollection<string> Verbs)>();
         foreach (var controller in typeof(ConfigurationController).Assembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract))
         {
-            var prefix = controller.GetCustomAttribute<RouteAttribute>()?.Template ?? string.Empty;
+            var prefixes = controller.GetCustomAttributes<RouteAttribute>().Select(r => r.Template).DefaultIfEmpty(string.Empty).ToList();
             foreach (var method in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 foreach (var verb in method.GetCustomAttributes<HttpMethodAttribute>())
                 {
-                    routes.Add((string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template, verb.HttpMethods.ToList()));
+                    routes.AddRange(prefixes.Select(prefix => (string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template, (IReadOnlyCollection<string>)verb.HttpMethods.ToList())));
                 }
             }
         }
