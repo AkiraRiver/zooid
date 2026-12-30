@@ -27,6 +27,7 @@ changelog:
   - "Songs in a library kept as links are linked, and stream like films and episodes"
   changed:
   - "Every connected server needs 12.4.6.0. A server on 12.4.5.1 or older cannot sync, stream links or join until it is updated, so update them together. Connections, settings and files stay as they are"
+  - "12.4.6.0 is the last version that updates from 12.4.5.1 or older. A server on one of those installs 12.4.6.0 first, and any later version after it"
   - "Links have a new address, /Zooid/Videos for video and /Zooid/Audio for songs. The next content scan updates every link already written, and a link does not play until then. Run Sync content after updating to do it right away"
   - "A reverse proxy rule that names /Zooid/Link needs the new addresses. The Reverse Proxy page has the current rules"
   fixed:

@@ -50,6 +50,11 @@ Servers in a pool do not need the same plugin version while their protocols matc
 
 When the protocols do not overlap, the peer routes answer `426`, and changes for the other server wait in the queue while that server is paused. A caller that sends no protocol also gets `426`.
 
+## Updating from an Older Version
+
+!!! warning "Install 12.4.6.0 before any later version"
+    12.4.6.0 is the last version that updates from 12.4.5.1 or older. A server on one of those installs 12.4.6.0 first, runs **Sync content** once so its links get their current address, and then installs a later version.
+
 ## The Database
 
 Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database. A database from schema 2 is brought forward with everything it holds. One from an older schema is kept as an `.older-*` backup, and a fresh one is started.
