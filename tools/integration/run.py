@@ -1272,7 +1272,7 @@ def scenario_check_link(creds, apis):
 def scenario_dashboard_endpoints(creds, apis):
     """The dashboard's bulk and status endpoints answer as the pages expect: every module's Retry errors queues errored rows without listing them, an unknown status is refused, and the queue overview answers with its parts."""
     local = apis["local"]
-    for route in ("MetadataItems/Queue", "PeopleItems/Queue"):
+    for route in ("Sync/Metadata/Items/Queue", "Sync/People/Items/Queue"):
         status, body = local.call("POST", f"/Zooid/{route}", {"Ids": [], "Status": "Errored"})
         expect(status == 200 and isinstance((body or {}).get("Updated"), int), f"{route} queues every errored row from a status alone ({status})")
         status, _ = local.call("POST", f"/Zooid/{route}", {"Ids": [], "Status": "NotAStatus"})
@@ -1621,8 +1621,12 @@ def in_local(*args):
 def wait_scans_idle(api, timeout=300):
     """Waits until the server is not scanning its libraries, so a scenario does not start on top of the last one's clean up."""
     deadline = time.time() + timeout
+    quiet = 0
     while time.time() < deadline:
-        if all(t.get("State") != "Running" for t in api.get("/ScheduledTasks") if t.get("Key") in ("RefreshLibrary", "ZooidUpdateTables", "ZooidDownloadContent")):
+        # A second refresh cancels the first and starts over, so one idle answer may fall between the two.
+        idle = all(t.get("State") == "Idle" for t in api.get("/ScheduledTasks") if t.get("Key") in ("RefreshLibrary", "ZooidUpdateTables", "ZooidDownloadContent"))
+        quiet = quiet + 1 if idle else 0
+        if quiet == 2:
             return
         time.sleep(2)
 
@@ -2612,7 +2616,7 @@ def scenario_file_changes(creds, apis, storage):
         a.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: all(os.path.exists(held(k, t + ".mp4")) for k, t in titles.items()), 240,
                    f"five films added on source-a arrive on local as {kind} on hints alone")
-        wait_until(queues_empty, 90, "every queue drained after the films arrived")
+        wait_until(settled, 90, "every queue drained after the films arrived, but for held removals")
         old_ids = {k: source_id(k) for k in titles}
         before = {k: (mtime(held(k, titles[k] + ".mp4")), mtime(os.path.splitext(held(k, titles[k] + ".mp4"))[0] + ".nfo")) for k in titles}
         time.sleep(2)
@@ -2926,7 +2930,7 @@ def scenario_link_hostile(creds, apis):
         expect(got in ("200", "206"), f"HEAD on a link with a live grant answers ({got})")
         status, _, _ = http(film.local, "GET", "/Zooid/Videos/" + link_id + "?k=" + secret)
         expect(status == 403, f"the right link and secret from outside the server are refused ({status})")
-        for route, body in (("Peer/Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Manage/Cache", {"PoolSharePercent": 100})):
+        for route, body in (("Peer/Links/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Peer/Manage/Cache", {"PoolSharePercent": 100})):
             status, _ = film.local.call("POST", f"/Zooid/{route}", body)
             expect(status == 403, f"an unsigned call to {route} is refused ({status})")
         status, _, body = http(film.local, "GET", f"/Items/{film.item['Id']}/Download")
@@ -3371,6 +3375,8 @@ def scenario_link_songs(creds, apis):
         wait_until(album_ready, 120, "the album has its artist and cover")
 
         items = described()
+        # The source holds a finished stream for a while, so a play from the scenario before may still fill the limit.
+        wait_until(lambda: http(local, "GET", f"/Items/{items[1]['Id']}/File")[0] == 200, 120, "the one stream is free once earlier plays lapse")
         for number, item in items.items():
             with open(os.path.join(source_dir, f"0{number} - {tracks[number - 1]}.mp3"), "rb") as f:
                 original = f.read()
@@ -3507,7 +3513,7 @@ def scenario_chaos_tampered_links(creds, apis):
 
 
 def scenario_chaos_key_lost(creds, apis):
-    """Losing the link key invalidates every link's secret: each link's own address refuses until the next sync writes the link again, while direct play, which is streamed per user, carries on."""
+    """Losing the link key invalidates every link's secret: each link's own address refuses until the next content scan writes the link again, while direct play, which is streamed per user, carries on."""
     film = LinkedFilm(creds, apis).setup()
     try:
         with open(film.link, encoding="utf-8") as f:
@@ -3522,11 +3528,10 @@ def scenario_chaos_key_lost(creds, apis):
         # keeps working. A transcode reads the address, and waits for the link to be written again.
         expect(status == 200 and streamed == 200, f"direct play does not depend on the link's secret ({status}, {streamed})")
         run_task(film.local, "ZooidUpdateTables")
-        expect(film.row()["Status"] == "Queued", "the refresh sees the link is out of date and queues it")
-        run_task(film.local, "ZooidDownloadContent")
         with open(film.link, encoding="utf-8") as f:
             after = f.read()
-        expect(after != before and after.split("?k=")[0] == before.split("?k=")[0], "the link is written again with a new secret")
+        expect(after != before and after.split("?k=")[0] == before.split("?k=")[0], "the content scan alone writes the link again with a new secret")
+        expect(film.row()["Status"] == "Synced", "the link stays synced")
         status, _ = film.play_info()
         _, _, body = http(film.local, "GET", f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}")
         expect(status == 200 and body == film.original(), f"the rewritten link plays ({status})")
@@ -4386,6 +4391,9 @@ def expect(condition, message):
 
 def run_scenarios(creds, apis):
     """Runs every scenario, or only those whose title contains one of the words given after the command."""
+    if sys.platform == "darwin":
+        # A Mac that sleeps stops the pool's clock while the waits here run on, so it is kept awake until this ends.
+        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
     POOL_APIS.clear()
     POOL_APIS.update(apis)
     # Every scenario starts on a pool whose servers are all connected, the way setup left it.
