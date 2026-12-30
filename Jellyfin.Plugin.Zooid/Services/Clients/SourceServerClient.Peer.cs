@@ -236,7 +236,7 @@ public partial class SourceServerClient
             + (grant.Probe ? "&probe=true" : string.Empty)
             + (grant.Download ? "&download=true" : string.Empty)
             + (fill ? "&fill=true" : string.Empty);
-        var path = "/Zooid/Peer/Stream/" + Uri.EscapeDataString(sourceItemId) + (query.Length > 0 ? "?" + query[1..] : string.Empty);
+        var path = "/Zooid/Peer/Items/" + Uri.EscapeDataString(sourceItemId) + "/Stream" + (query.Length > 0 ? "?" + query[1..] : string.Empty);
         return await SendPeerStreamAsync(path, range, head, cancellationToken).ConfigureAwait(false);
     }
 
@@ -250,7 +250,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var (status, parsed, body) = await PeerRequestAsync<LinkStreamCheckResponse>(HttpMethod.Post, "/Zooid/Peer/Stream/Check", request, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<LinkStreamCheckResponse>(HttpMethod.Post, "/Zooid/Peer/Links/Check", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300 || parsed is null)
         {
             return new LinkStreamCheckResponse { Allowed = false, Reason = ReasonText.Of(TranslationKeys.LinkSourceAnswered, status, ReasonText.FromBody(body)) };

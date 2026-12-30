@@ -9,9 +9,9 @@ import * as zooidModule from './configurationpage?name=zooid_shared.js';
 // Each sync type in the order the sidebar lists them: its config switch, its status route, the tool it opens, the
 // key the Statistics route names it by, its title's string key, and its icon, the same as its tool's.
 var SYNC_TYPES = [
-    { enable: 'EnableContentSync', route: 'Status', view: 'content', stats: 'Content', title: 'SyncTypeContent', icon: 'video_library' },
-    { enable: 'EnableMetadataSync', route: 'MetadataStatus', view: 'metadata', stats: 'Metadata', title: 'LabelMetadata', icon: 'info' },
-    { enable: 'EnablePeopleSync', route: 'PeopleStatus', view: 'people', stats: 'People', title: 'People', icon: 'recent_actors' }
+    { enable: 'EnableContentSync', route: 'Sync/Content/Status', view: 'content', stats: 'Content', title: 'SyncTypeContent', icon: 'video_library' },
+    { enable: 'EnableMetadataSync', route: 'Sync/Metadata/Status', view: 'metadata', stats: 'Metadata', title: 'LabelMetadata', icon: 'info' },
+    { enable: 'EnablePeopleSync', route: 'Sync/People/Status', view: 'people', stats: 'People', title: 'People', icon: 'recent_actors' }
 ];
 
 // EMPTY_CHART

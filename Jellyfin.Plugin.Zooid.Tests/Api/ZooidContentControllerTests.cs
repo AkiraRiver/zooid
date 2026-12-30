@@ -194,16 +194,16 @@ public sealed class ZooidContentControllerTests : IDisposable
     /// False: the file routes would be open, or their answers held in memory to be signed.
     /// </summary>
     [Fact]
-    public void Routes_AreSignedStreamsUnderZooidContent()
+    public void Routes_AreSignedStreamsUnderZooidPeer()
     {
         var controller = typeof(ZooidContentController);
 
         Assert.NotNull(controller.GetCustomAttribute<ZooidSignedAttribute>());
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal("Zooid/Content", controller.GetCustomAttribute<RouteAttribute>()!.Template);
-        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.File), "GET,HEAD", "File/{itemId}").GetCustomAttribute<ZooidStreamAttribute>());
-        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Companion), "GET", "Companion/{itemId}/{streamIndex}").GetCustomAttribute<ZooidStreamAttribute>());
-        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Pieces), "GET", "Pieces/{itemId}").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Equal("Zooid/Peer", controller.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.File), "GET,HEAD", "Items/{itemId}/File").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Companion), "GET", "Items/{itemId}/Companions/{streamIndex}").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Pieces), "GET", "Items/{itemId}/Pieces").GetCustomAttribute<ZooidStreamAttribute>());
     }
 
     /// <summary>

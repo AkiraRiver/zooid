@@ -35,10 +35,10 @@ export function createContentSyncTableModule(ctx, kit) {
         name: '',
         prefix: '',
         containerId: 'syncItemsTableContainer',
-        listEndpoint: 'Items',
-        statusEndpoint: 'Status',
+        listEndpoint: 'Sync/Content/Items',
+        statusEndpoint: 'Sync/Content/Status',
         itemsEndpoint: '',
-        retryEndpoint: 'RetryErroredItems',
+        retryEndpoint: 'Sync/Content/Items/Retry',
         modalId: 'itemDetailModal',
         modalButtonPrefix: 'btnModal',
         extraModalButtons: [
@@ -147,7 +147,7 @@ export function createContentSyncTableModule(ctx, kit) {
         loadHealth: function() {
             return Promise.all([
                 ZooidShared.getConfig(),
-                ZooidShared.apiRequest('PendingSize', 'GET')
+                ZooidShared.apiRequest('Sync/Content/PendingSize', 'GET')
             ]).then(function(results) {
                 var pendingSizeData = results[1];
                 setHealthLastSync('healthLastSync', results[0].LastSyncEndTime);
@@ -164,12 +164,12 @@ export function createContentSyncTableModule(ctx, kit) {
             });
         },
         statusRequest: function(item, status) {
-            return { endpoint: status === 'Ignored' ? 'IgnoreItems' : 'QueueItems', body: { SourceItemIds: [item.SourceItemId] } };
+            return { endpoint: status === 'Ignored' ? 'Sync/Content/Items/Ignore' : 'Sync/Content/Items/Queue', body: { SourceItemIds: [item.SourceItemId] } };
         },
         methods: {
             loadStatus: function() {
                 var self = this;
-                return ZooidShared.apiRequest('Status', 'GET').then(function(status) {
+                return ZooidShared.apiRequest('Sync/Content/Status', 'GET').then(function(status) {
                     self._showStatusCounts(status);
 
                     var show = function(countId, groupId, count, title) {
@@ -190,7 +190,7 @@ export function createContentSyncTableModule(ctx, kit) {
             bulkIgnore: function() {
                 var ids = this.table.getSelectedIds();
                 if (ids.length === 0) return;
-                this.postSelection('IgnoreItems', { SourceItemIds: ids }, ZooidShared.t.plural(ids.length, 'ToastItemsIgnoredOne', 'ToastItemsIgnoredMany'), t.tr('ErrorIgnoreItems'));
+                this.postSelection('Sync/Content/Items/Ignore', { SourceItemIds: ids }, ZooidShared.t.plural(ids.length, 'ToastItemsIgnoredOne', 'ToastItemsIgnoredMany'), t.tr('ErrorIgnoreItems'));
             },
 
             // Pending deletions cannot be queued, so they are left out.
@@ -208,14 +208,14 @@ export function createContentSyncTableModule(ctx, kit) {
                     return;
                 }
 
-                this.postSelection('QueueItems', { SourceItemIds: queueable }, ZooidShared.t.plural(queueable.length, 'ToastItemsQueuedOne', 'ToastItemsQueuedMany'), t.tr('ErrorQueueItems'));
+                this.postSelection('Sync/Content/Items/Queue', { SourceItemIds: queueable }, ZooidShared.t.plural(queueable.length, 'ToastItemsQueuedOne', 'ToastItemsQueuedMany'), t.tr('ErrorQueueItems'));
             },
 
             // The server checks the local files exist before marking.
             bulkMarkSynced: function() {
                 var ids = this.table.getSelectedIds();
                 if (ids.length === 0) return;
-                this.postSelection('MarkSynced', { SourceItemIds: ids }, function(result) {
+                this.postSelection('Sync/Content/Items/MarkSynced', { SourceItemIds: ids }, function(result) {
                     var msg = ZooidShared.t.plural((result && result.Synced) || 0, 'MessageMarkedSyncedOne', 'MessageMarkedSyncedMany');
                     if (result && result.NotFound > 0) {
                         msg = ZooidShared.t.plural(result.NotFound, 'MessageLocalFilesMissingOne', 'MessageLocalFilesMissingMany', msg);
@@ -228,13 +228,13 @@ export function createContentSyncTableModule(ctx, kit) {
             bulkMakeCopy: function() {
                 var ids = this.table.getSelectedIds();
                 if (ids.length === 0) return;
-                this.postSelection('PromoteItems', { SourceItemIds: ids }, this.keepMessage, t.tr('ErrorKeepCopies'));
+                this.postSelection('Sync/Content/Items/Promote', { SourceItemIds: ids }, this.keepMessage, t.tr('ErrorKeepCopies'));
             },
 
             modalKeep: function() {
                 var self = this;
                 if (!this.currentModalItem) return;
-                ZooidShared.apiRequest('PromoteItems', 'POST', { SourceItemIds: [this.currentModalItem.SourceItemId] }).then(function(result) {
+                ZooidShared.apiRequest('Sync/Content/Items/Promote', 'POST', { SourceItemIds: [this.currentModalItem.SourceItemId] }).then(function(result) {
                     self.closeModal();
                     ZooidShared.syncStatus(self.keepMessage(result), false);
                 }).catch(function() {
@@ -267,7 +267,7 @@ export function createContentSyncTableModule(ctx, kit) {
                     destructive: true
                 }).then(function(confirmed) {
                     if (!confirmed) return;
-                    self.postSelection('DeleteLocalItems', { SourceItemIds: ids }, function(result) {
+                    self.postSelection('Sync/Content/Items/Delete', { SourceItemIds: ids }, function(result) {
                         return result && result.Deleted > 0 ? ZooidShared.t.plural(result.Deleted, 'MessageItemsDeletedOne', 'MessageItemsDeletedMany') : null;
                     }, t.tr('ErrorDeleteItems'));
                 });
@@ -436,7 +436,7 @@ export function createContentSyncTableModule(ctx, kit) {
                 var self = this;
                 if (!this.currentModalItem) return;
 
-                ZooidShared.apiRequest('MarkSynced', 'POST', { SourceItemIds: [this.currentModalItem.SourceItemId] }).then(function(result) {
+                ZooidShared.apiRequest('Sync/Content/Items/MarkSynced', 'POST', { SourceItemIds: [this.currentModalItem.SourceItemId] }).then(function(result) {
                     self.closeModal();
                     if (result && result.Synced > 0) {
                         ZooidShared.syncStatus(t.tr('MessageItemMarkedSynced'), false);
@@ -462,7 +462,7 @@ export function createContentSyncTableModule(ctx, kit) {
                     destructive: true
                 }).then(function(confirmed) {
                     if (!confirmed) return;
-                    return ZooidShared.apiRequest('DeleteLocalItems', 'POST', { SourceItemIds: [item.SourceItemId] }).then(function() {
+                    return ZooidShared.apiRequest('Sync/Content/Items/Delete', 'POST', { SourceItemIds: [item.SourceItemId] }).then(function() {
                         self.closeModal();
                         ZooidShared.syncStatus(t.tr('MessageItemDeleted'), false);
                     }).catch(function() {

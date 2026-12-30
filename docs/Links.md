@@ -25,8 +25,8 @@ http://127.0.0.1:{port}{base URL}/zooid/videos/{id}?k={secret}
 
 A song's link holds `/zooid/audio/` in place of `/zooid/videos/`.
 
-!!! warning "The /zooid/link address is deprecated"
-    A video link that holds `/zooid/link/` plays, and a later feature release removes that address. **Sync content** rewrites these links, so run it once on each linking server.
+!!! note "Links that hold /zooid/link"
+    Nothing answers at `/zooid/link/`. The next content scan gives such a link its current address, in the `.strm` and in Jellyfin's library. Run **Sync content** to do it right away.
 
 No credential for the source is ever written into a file. When someone presses play, the linking server asks the source whether the play is allowed, then streams the file from the source with seeks passed through as byte ranges. Direct play, direct stream, and transcoding all work on the linking server, and the client never sees the link's address.
 

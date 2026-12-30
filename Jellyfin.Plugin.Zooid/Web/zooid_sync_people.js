@@ -43,10 +43,10 @@ export function createPeopleSyncTableModule(ctx, kit) {
         name: 'People',
         prefix: 'people',
         containerId: 'peopleSyncItemsTableContainer',
-        listEndpoint: 'PeopleItems',
-        statusEndpoint: 'PeopleStatus',
-        itemsEndpoint: 'PeopleItems',
-        retryEndpoint: 'PeopleItems/Queue',
+        listEndpoint: 'Sync/People/Items',
+        statusEndpoint: 'Sync/People/Status',
+        itemsEndpoint: 'Sync/People/Items',
+        retryEndpoint: 'Sync/People/Items/Queue',
         modalId: 'peopleSyncItemDetailModal',
         modalButtonPrefix: 'btnPeopleSyncModal',
         idKey: function(item) { return String(item.Id); },
@@ -102,14 +102,14 @@ export function createPeopleSyncTableModule(ctx, kit) {
             ];
         },
         loadHealth: function() {
-            return ZooidShared.apiRequest('PeopleStatus', 'GET').then(function(status) {
+            return ZooidShared.apiRequest('Sync/People/Status', 'GET').then(function(status) {
                 if (!status) return;
                 setHealthLastSync('peopleHealthLastSync', status.LastSyncTime);
                 setHealthCount('peopleHealthPersonCount', status.PersonCount || 0);
             });
         },
         statusRequest: function(item, status) {
-            return { endpoint: 'PeopleItems/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } };
+            return { endpoint: 'Sync/People/Items/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } };
         },
         methods: {
             showDetail: function(item) {
@@ -122,7 +122,7 @@ export function createPeopleSyncTableModule(ctx, kit) {
                 // lands after the modal was closed, is dropped instead of showing the wrong person.
                 var seq = ++self._detailSeq;
 
-                ZooidShared.apiRequest('PeopleItems/' + item.Id).then(function(detail) {
+                ZooidShared.apiRequest('Sync/People/Items/' + item.Id).then(function(detail) {
                     if (seq !== self._detailSeq) return;
                     if (!detail) {
                         ZooidShared.syncStatus(t.tr('ErrorPersonNotFound'), true);

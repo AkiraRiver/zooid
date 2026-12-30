@@ -44,7 +44,7 @@ export default function (view) {
         confirmReset(title, ZooidShared.t.tr('ConfirmResetTableCost')).then(function (confirmed) {
             if (!confirmed) return;
 
-            ZooidShared.apiRequest('Reset/' + table, 'POST').then(function() {
+            ZooidShared.apiRequest('Config/Tables/' + table + '/Reset', 'POST').then(function() {
                 ZooidShared.setStatus('resetStatus', done, false);
                 paintTables();
             }).catch(function(err) {
@@ -60,7 +60,7 @@ export default function (view) {
         confirmReset(ZooidShared.t.tr('TitleResetDatabase'), ZooidShared.t.tr('ConfirmResetDatabaseCost')).then(function (confirmed) {
             if (!confirmed) return;
 
-            ZooidShared.apiRequest('Reset/All', 'POST').then(function() {
+            ZooidShared.apiRequest('Config/Tables/All/Reset', 'POST').then(function() {
                 ZooidShared.setStatus('resetStatus', ZooidShared.t.tr('ToastDatabaseReset'), false);
                 paintTables();
             }).catch(function(err) {
@@ -95,7 +95,7 @@ export default function (view) {
     // empty. A table with rows shows how many in a badge before its Reset button. A table whose count cannot be read keeps the
     // accent and shows no badge.
     function paintTables() {
-        return ZooidShared.apiRequest('Tables', 'GET').then(function (counts) {
+        return ZooidShared.apiRequest('Config/Tables', 'GET').then(function (counts) {
             Object.keys(TABLE_BUTTONS).forEach(function (table) {
                 var button = view.querySelector('#' + TABLE_BUTTONS[table]);
                 var row = button && button.closest('.stolon-reset-row');

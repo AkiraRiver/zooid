@@ -30,7 +30,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ApiController]
 [AllowAnonymous]
 [ZooidSigned]
-[Route("Zooid/Depot")]
+[Route("Zooid/Peer/Depot")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidDepotController : ControllerBase
 {
@@ -131,8 +131,8 @@ public class ZooidDepotController : ControllerBase
     /// <param name="viewerId">The opaque ID the caller gives its viewer.</param>
     /// <returns>The file, 400 with no viewer, 403 for a caller that is not an accepted connection or has no permit from the file's source, 404 when the pool does not hold it, 429 at a stream limit, or 503 at Monthly data or while the pool's storage is offline.</returns>
     [ZooidStream]
-    [HttpGet("File/{fileId}")]
-    [HttpHead("File/{fileId}")]
+    [HttpGet("Items/{fileId}/File")]
+    [HttpHead("Items/{fileId}/File")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

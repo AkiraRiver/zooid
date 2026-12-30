@@ -116,13 +116,13 @@ public static class HintProtocol
     /// The protocol this build speaks, kept apart from the plugin version so a patch release does not cut a pool off.
     /// Raise it only when a hint, a peer route, or a decision rule changes in a way a peer on another version would misread.
     /// </summary>
-    public const int ProtocolVersion = 1;
+    public const int ProtocolVersion = 2;
 
     /// <summary>
     /// The oldest protocol this build still speaks, raised when support for an older one is dropped.
     /// A build that keeps this below <see cref="ProtocolVersion"/> must still answer the older protocol's requests as it expects.
     /// </summary>
-    public const int MinProtocolVersion = 1;
+    public const int MinProtocolVersion = 2;
 
     /// <summary>The status a receiver answers when the caller's protocol is not compatible with its own.</summary>
     public const int VersionMismatchStatus = 426;

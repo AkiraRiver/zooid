@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Connections;
 public sealed class DisconnectService
 {
     /// <summary>The route a server calls on a connection to say it ended the connection.</summary>
-    public const string DisconnectPath = "/Zooid/Connect/Disconnect";
+    public const string DisconnectPath = "/Zooid/Peer/Connect/Disconnect";
 
     /// <summary>How long this server waits for the other one to take a disconnect before it goes on alone.</summary>
     public static readonly TimeSpan TellLimit = TimeSpan.FromSeconds(10);

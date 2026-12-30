@@ -246,8 +246,8 @@ test('proxyImage asks the image proxy for the item on its server, and for a user
     await shared.proxyImage('user-1', true, '')();
 
     assert.equal(item, 'picture');
-    assert.deepEqual(asked[0], { path: 'Zooid/ImageProxy', params: { itemId: 'item-1', user: 'false', maxHeight: 80, serverKey: 'k' } });
-    assert.deepEqual(asked[1], { path: 'Zooid/ImageProxy', params: { itemId: 'user-1', user: 'true', maxHeight: 80 } });
+    assert.deepEqual(asked[0], { path: 'Zooid/Config/Image', params: { itemId: 'item-1', user: 'false', maxHeight: 80, serverKey: 'k' } });
+    assert.deepEqual(asked[1], { path: 'Zooid/Config/Image', params: { itemId: 'user-1', user: 'true', maxHeight: 80 } });
 });
 
 test('proxyImage fails its loader when the proxy answers with an error, so the placeholder stays', async function () {

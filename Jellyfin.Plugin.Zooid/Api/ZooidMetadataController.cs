@@ -22,7 +22,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ApiController]
 [AllowAnonymous]
 [ZooidSigned]
-[Route("Zooid/Metadata")]
+[Route("Zooid/Peer")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidMetadataController : ControllerBase
 {
@@ -51,7 +51,7 @@ public class ZooidMetadataController : ControllerBase
     /// </summary>
     /// <param name="itemId">The item.</param>
     /// <returns>The images, or 404 when the item is not offered to the calling connection.</returns>
-    [HttpGet("Images/{itemId}")]
+    [HttpGet("Items/{itemId}/Images")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -90,8 +90,8 @@ public class ZooidMetadataController : ControllerBase
     /// <param name="imageIndex">The image's index, or null for the first.</param>
     /// <returns>The image file, or 404 when the item is not offered or has no such image.</returns>
     [ZooidStream]
-    [HttpGet("Images/{itemId}/{imageType}/{imageIndex?}")]
-    [HttpHead("Images/{itemId}/{imageType}/{imageIndex?}")]
+    [HttpGet("Items/{itemId}/Images/{imageType}/{imageIndex?}")]
+    [HttpHead("Items/{itemId}/Images/{imageType}/{imageIndex?}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

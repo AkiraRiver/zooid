@@ -152,6 +152,8 @@ public class UpdateSyncTablesTask
     /// <param name="paths">Places split titles, or null to translate paths as they are.</param>
     /// <param name="deletions">Holds files deleted here by hand, or null to bring everything back.</param>
     /// <param name="sessions">Says which files play now, which are never replaced, or null to treat none as playing.</param>
+    /// <param name="activity">Writes Activity page entries, or null to write none.</param>
+    /// <param name="addresses">Brings the address in each link up to date, or null when linking is not available.</param>
     public UpdateSyncTablesTask(
         ILogger<UpdateSyncTablesTask> logger,
         IPluginConfigurationManager configManager,
@@ -166,10 +168,12 @@ public class UpdateSyncTablesTask
         MappingPaths? paths = null,
         HandDeletionStore? deletions = null,
         MediaBrowser.Controller.Session.ISessionManager? sessions = null,
-        ActivityLogger? activity = null)
+        ActivityLogger? activity = null,
+        LinkAddressUpdater? addresses = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _activity = activity;
+        _addresses = addresses;
         _libraryManager = libraryManager;
         _linkFiles = linkFiles;
         _localServerId = identity?.ServerId();
@@ -182,6 +186,12 @@ public class UpdateSyncTablesTask
     private readonly MediaBrowser.Controller.Session.ISessionManager? _sessions;
 
     private readonly ActivityLogger? _activity;
+
+    private readonly LinkAddressUpdater? _addresses;
+
+    /// <inheritdoc />
+    protected override Task PrepareRunAsync(CancellationToken cancellationToken)
+        => _addresses?.UpdateAsync(cancellationToken) ?? Task.CompletedTask;
 
     /// <summary>
     /// Writes an Activity page entry for folders a scan took because the source added them to a mapped library, since

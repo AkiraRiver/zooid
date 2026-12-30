@@ -655,8 +655,8 @@ public sealed class PeerControllerLinksTests : IDisposable
     /// False: a mismatched peer could stream files or read link facts.
     /// </summary>
     [Theory]
-    [InlineData(nameof(PeerController.Stream), "GET,HEAD", "Stream/{itemId}")]
-    [InlineData(nameof(PeerController.CheckStream), "POST", "Stream/Check")]
+    [InlineData(nameof(PeerController.Stream), "GET,HEAD", "Items/{itemId}/Stream")]
+    [InlineData(nameof(PeerController.CheckStream), "POST", "Links/Check")]
     [InlineData(nameof(PeerController.Playback), "POST", "Playback")]
     [InlineData(nameof(PeerController.DescribeLinks), "POST", "Links/Describe")]
     [InlineData(nameof(PeerController.LinkImage), "GET", "Links/{itemId}/Images/{kind}/{index}")]

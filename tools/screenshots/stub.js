@@ -10,7 +10,7 @@ window.addEventListener('unhandledrejection', function (e) { __errs.push('reject
     var real = window.fetch;
     window.fetch = function (url, options) {
         var text = String(url);
-        var at = text.indexOf('Zooid/Translations');
+        var at = text.indexOf('Zooid/Config/Translations');
         return real.call(window, at >= 0 ? '/' + text.slice(at) : url, options);
     };
 })();

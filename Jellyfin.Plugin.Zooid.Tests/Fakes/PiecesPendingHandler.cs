@@ -27,7 +27,7 @@ public sealed class PiecesPendingHandler : DelegatingHandler
     /// <inheritdoc />
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.RequestUri?.AbsolutePath.StartsWith(SourceServerClient.PiecesPath, System.StringComparison.Ordinal) == true)
+        if (request.RequestUri?.AbsolutePath.EndsWith("/Pieces", System.StringComparison.Ordinal) == true)
         {
             Asked++;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted));

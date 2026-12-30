@@ -25,7 +25,7 @@ async function openPage(opts) {
     page.dom.document.documentElement.appendChild(view);
     globalThis.ApiClient.fetch = function (options) {
         page.requests.push(options);
-        if (String(options.url).indexOf('PoolCache/Space') >= 0) {
+        if (String(options.url).indexOf('Cache/Pool/Space') >= 0) {
             return opts.spaceFails ? Promise.reject(new Error('refused')) : Promise.resolve({ Items: opts.space || [], TotalCount: (opts.space || []).length });
         }
         if (String(options.url).indexOf('Statistics') < 0) return Promise.resolve({});

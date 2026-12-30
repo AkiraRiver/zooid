@@ -835,7 +835,7 @@ export default function (view) {
             defaultOffered: config.DefaultOfferedLibraryIds || [],
             libraries: localLibraries,
             fetchUsers: fetchUsers,
-            theirLibraries: function (server) { return apiRequest('GetSourceLibraries', 'POST', shared.requestFor(server)); }
+            theirLibraries: function (server) { return apiRequest('Config/SourceLibraries', 'POST', shared.requestFor(server)); }
         };
     }
 
@@ -859,7 +859,7 @@ export default function (view) {
             libraries: managed.Libraries || [],
             fetchUsers: function () { return Promise.resolve(managed.Users || []); },
             theirLibraries: function (server) {
-                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Libraries', 'GET');
+                return apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed/Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Libraries', 'GET');
             }
         };
     }
@@ -877,7 +877,7 @@ export default function (view) {
         var form = null;
         var managed = null;
         var name = (overview.Connections || []).filter(function (r) { return r.ServerId === managedId; }).map(function (r) { return r.Name; })[0] || '';
-        var ready = apiRequest('Managed/' + encodeURIComponent(managedId), 'GET').then(function (answer) {
+        var ready = apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed', 'GET').then(function (answer) {
             managed = answer || {};
             form = buildManaged(body, managedId, managed);
         }, function (err) {
@@ -894,7 +894,7 @@ export default function (view) {
             serialize: function () { return form ? JSON.stringify(form.read()) : ''; },
             onSave: function () {
                 if (!form) return false;
-                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Cache', 'POST', form.read()).then(function () {
+                return apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed/Cache', 'POST', form.read()).then(function () {
                     shared.setStatus('connectionsStatus', format('ToastManagedSaved', name), false);
                     return true;
                 }, function (err) {
@@ -1043,7 +1043,7 @@ export default function (view) {
             onSave: function () {
                 if (!built.valid()) return false;
                 var edit = Object.assign({}, built.read(), { Rank: built.rank() });
-                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Connections/' + encodeURIComponent(serverId), 'POST', edit).then(function () {
+                return apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed/Connections/' + encodeURIComponent(serverId), 'POST', edit).then(function () {
                     shared.setStatus('connectionsStatus', format('ToastManagedSaved', managed.Name || ''), false);
                     // Back to the managed server, so its next connection is one click away.
                     setTimeout(function () { openManaged(managedId); }, 0);

@@ -80,7 +80,7 @@ public sealed class PoolFillerTests : IDisposable
         return Task.CompletedTask;
     });
 
-    private int FileRequests => _handler.Requests.Count(r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
+    private int FileRequests => _handler.Requests.Count(r => PoolSourceHandler.IsFile(r.Path));
 
     /// <summary>
     /// A file is filled into the pool under its source's File ID, with its source, item, title, score, and reason, and no part file is left.
@@ -158,7 +158,7 @@ public sealed class PoolFillerTests : IDisposable
         _handler.CutFirstAfter = 1000;
 
         Assert.Equal(PoolFill.Filled, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
-        var files = _handler.Requests.Where(r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal)).ToList();
+        var files = _handler.Requests.Where(r => PoolSourceHandler.IsFile(r.Path)).ToList();
         Assert.Equal(2, files.Count);
         Assert.Equal("bytes=1000-", files[1].Range);
     }
@@ -256,7 +256,7 @@ public sealed class PoolFillerTests : IDisposable
 
         _time.Advance(TimeSpan.FromDays(31));
         Assert.Equal(PoolFill.Filled, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
-        Assert.Equal("bytes=" + stopped + "-", _handler.Requests.Last(r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal)).Range);
+        Assert.Equal("bytes=" + stopped + "-", _handler.Requests.Last(r => PoolSourceHandler.IsFile(r.Path)).Range);
         Assert.Equal(_handler.Data, File.ReadAllBytes(Pool.PathFor(_handler.Pieces.FileId)!));
         Assert.Equal(_handler.Data.Length - stopped, _allowance.UsedBytes());
         Assert.Empty(Pool.KeptParts());

@@ -55,7 +55,7 @@ Leave out compatibility notes for peers the plugin does not support. The plugin 
 * Write a path through the UI with `>` between the steps, in bold. **Dashboard > Plugins > Zooid > Settings**.
 * Write a tab as its label, in bold. **Content**, **Connections**, **Storage**, **Statistics**, **Settings**.
 * Quote activity log names and on-screen messages in double quotes. "Zooid needs attention".
-* Write routes, files, settings keys, and values in code. `POST /Zooid/Tasks/{taskKey}/Run`.
+* Write routes, files, settings keys, and values in code. `POST /Zooid/Config/Tasks/{taskKey}/Run`.
 
 A docs page and the UI must use the same word for the same thing. When a label changes, search `docs/` for the old one and change it everywhere in the same commit.
 

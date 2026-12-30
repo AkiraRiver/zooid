@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// the signed steps of an introduction between connections, and a connection's word that it ended the connection.
 /// </summary>
 [ApiController]
-[Route("Zooid/Connect")]
+[Route("Zooid/Peer/Connect")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ConnectController : ControllerBase
 {

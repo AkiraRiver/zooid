@@ -473,7 +473,7 @@ export default function (view) {
         var key = selectedKey;
         var seq = ++countsSeq;
         if (!key || !contentOn) return;
-        apiRequest('LibraryStorage?serverKey=' + encodeURIComponent(key), 'GET').then(function (answer) {
+        apiRequest('Sync/Content/Libraries?serverKey=' + encodeURIComponent(key), 'GET').then(function (answer) {
             if (seq !== countsSeq || key !== selectedKey) return;
             counts = Array.isArray(answer) ? answer : [];
             renderLibraries();
@@ -538,7 +538,7 @@ export default function (view) {
     function pickerTable(scope, containerId, serverKey, libraryId, selected, browse) {
         var table = createPaginatedTable(scope, ZooidShared, {
             containerId: containerId,
-            endpoint: 'SourceLibraryItems',
+            endpoint: 'Config/SourceLibraries/Items',
             pagination: { pageSize: 50, loadMore: true },
             search: { enabled: true },
             selection: { enabled: false, idKey: 'Id' },
@@ -830,7 +830,7 @@ export default function (view) {
         if (itemsTable || !createPaginatedTable) return itemsTable;
         itemsTable = createPaginatedTable(view, ZooidShared, {
             containerId: 'storageItemsTableContainer',
-            endpoint: 'Items',
+            endpoint: 'Sync/Content/Items',
             pagination: { pageSize: 50 },
             search: { enabled: true, placeholder: tr('PlaceholderSearchFiles') },
             selection: { enabled: true, idKey: 'Id', onSelectionChange: updateBulkButtons },
@@ -937,7 +937,7 @@ export default function (view) {
         var rows = selectedKept();
         if (rows.length === 0) return;
         if (btn) btn.disabled = true;
-        apiRequest('KeptCopies/Unkeep', 'POST', { Ids: rows.map(function (row) { return row.Id; }) }).then(function (result) {
+        apiRequest('Sync/Content/Items/Unkeep', 'POST', { Ids: rows.map(function (row) { return row.Id; }) }).then(function (result) {
             var queued = (result && result.Queued) || 0;
             var skipped = (result && result.Skipped) || [];
             var lines = [queued ? ZooidShared.t.plural(queued, 'ToastCopiesUnkeptOne', 'ToastCopiesUnkeptMany') : tr('ToastNoCopiesUnkept')];
@@ -979,7 +979,7 @@ export default function (view) {
         }).then(function (confirmed) {
             if (!confirmed) return;
             if (btn) btn.disabled = true;
-            apiRequest('LinkCache/Remove', 'POST', { SourceItemIds: rows.map(function (row) { return row.SourceItemId; }) }).then(function (result) {
+            apiRequest('Cache/Links/Remove', 'POST', { SourceItemIds: rows.map(function (row) { return row.SourceItemId; }) }).then(function (result) {
                 ZooidShared.setStatus('storageItemsStatus', ZooidShared.t.plural((result && result.Removed) || 0, 'ToastCachedRemovedOne', 'ToastCachedRemovedMany'), false);
             }, function (err) {
                 ZooidShared.setStatus('storageItemsStatus', ZooidShared.errorText(err, tr('ErrorRemoveCached')), true);
@@ -1016,8 +1016,8 @@ export default function (view) {
             setVisible('storagePoolSection', false);
             return;
         }
-        var poolRead = apiRequest('PoolCache', 'GET').catch(function () { return null; });
-        Promise.all([apiRequest('LinkCache', 'GET'), poolRead]).then(function (answers) {
+        var poolRead = apiRequest('Cache/Pool', 'GET').catch(function () { return null; });
+        Promise.all([apiRequest('Cache/Links', 'GET'), poolRead]).then(function (answers) {
             var cache = answers[0];
             var pool = answers[1];
             var on = !!cache && !!cache.Enabled && cache.LimitBytes > 0;
@@ -1076,7 +1076,7 @@ export default function (view) {
         if (poolTable || !createPaginatedTable || !getEl('storagePoolTableContainer')) return poolTable;
         poolTable = createPaginatedTable(view, ZooidShared, {
             containerId: 'storagePoolTableContainer',
-            endpoint: 'PoolCache/Titles',
+            endpoint: 'Cache/Pool/Titles',
             pagination: { pageSize: 50 },
             search: { enabled: true, placeholder: tr('PlaceholderSearchTitles') },
             filters: {

@@ -303,7 +303,7 @@ def clean(creds, apis):
         # Jellyfin leaves a library alone while its folder is empty, so something always sits in it.
         with open(os.path.join(root, "placeholder.txt"), "w", encoding="utf-8") as f:
             f.write("keeps the folder from being empty\n")
-        apis[name].post("/Zooid/Reset/Content", None)
+        apis[name].post("/Zooid/Config/Tables/Content/Reset", None)
     for name in NODES:
         rescan(apis[name], lambda n=name: not apis[n].get("/Items?IncludeItemTypes=Movie&Recursive=true")["Items"], f"{name} emptied its library")
     quiet(apis, NODES, 60)
@@ -1038,7 +1038,7 @@ def clash_round(creds, apis):
 
     log("   -- n2 takes n1's file by hand")
     clash = next(r for r in rows(apis["n2"], tag) if "Clash" in (r.get("LocalPath") or ""))
-    apis["n2"].post("/Zooid/QueueItems", {"SourceItemIds": [clash["SourceItemId"]]}, expect=200)
+    apis["n2"].post("/Zooid/Sync/Content/Items/Queue", {"SourceItemIds": [clash["SourceItemId"]]}, expect=200)
     both_scan_then_both_sync()
     both_scan_then_both_sync()
     expect(read(on("n2", "Clash")) == own["n1"], "n2 now holds n1's file for the title")

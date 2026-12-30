@@ -224,8 +224,6 @@ public sealed class LinkControllerTests : IDisposable
     [InlineData("video", true, false)]
     [InlineData("audio", true, true)]
     [InlineData("audio", false, false)]
-    [InlineData("legacy", false, true)]
-    [InlineData("legacy", true, false)]
     public async Task EachRoute_StreamsOnlyItsOwnKind(string route, bool song, bool streams)
     {
         var files = Files();
@@ -239,20 +237,17 @@ public sealed class LinkControllerTests : IDisposable
         controller.Response.Body = new MemoryStream();
         var key = SecretOf(files, LinkId);
 
-#pragma warning disable CS0618 // The deprecated route is still served.
         var result = await (route switch
         {
             "video" => controller.GetVideo(LinkId, key),
-            "audio" => controller.GetAudio(LinkId, key),
-            _ => controller.GetLegacy(LinkId, key)
+            _ => controller.GetAudio(LinkId, key)
         });
-#pragma warning restore CS0618
 
         Assert.IsType(streams ? typeof(EmptyResult) : typeof(NotFoundResult), result);
     }
 
     /// <summary>
-    /// The link routes are anonymous, answer GET and HEAD only, and only Zooid/Link is marked deprecated.
+    /// The link routes are anonymous and answer GET and HEAD only.
     /// True: Jellyfin's own callers, which send no token, can read a link and nothing can be written through it.
     /// False: links would not play, or an anonymous route would accept writes.
     /// </summary>
@@ -265,9 +260,8 @@ public sealed class LinkControllerTests : IDisposable
             .ToDictionary(m => Assert.Single(m.GetCustomAttributes<HttpMethodAttribute>().Select(a => a.Template).Distinct())!);
 
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal(new[] { "Zooid/Audio/{linkId}", "Zooid/Link/{linkId}", "Zooid/Videos/{linkId}" }, actions.Keys.OrderBy(t => t, StringComparer.Ordinal).ToArray());
+        Assert.Equal(new[] { "Zooid/Audio/{linkId}", "Zooid/Videos/{linkId}" }, actions.Keys.OrderBy(t => t, StringComparer.Ordinal).ToArray());
         Assert.All(actions, a => Assert.Equal(new[] { "GET", "HEAD" }, a.Value.GetCustomAttributes<HttpMethodAttribute>().SelectMany(m => m.HttpMethods).OrderBy(v => v, StringComparer.Ordinal).ToArray()));
-        Assert.Equal("Zooid/Link/{linkId}", Assert.Single(actions, a => a.Value.GetCustomAttribute<ObsoleteAttribute>() is not null).Key);
     }
 
     private static DefaultHttpContext Request(string? remote, string? local)

@@ -33,9 +33,9 @@ The unstable channel, `https://repo.siphonophore.org/unstable`, lists only test 
 
 Each release carries three numbers besides its version.
 
-| Number | 12.4.3.0 | What it decides |
+| Number | 12.4.6.0 | What it decides |
 | :--- | :--- | :--- |
-| Protocol | 1, oldest 1 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
+| Protocol | 2, oldest 2 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
 | Database schema | 2 | The layout of `zooid/sync.db` in the Jellyfin data folder |
 | Minimum reader | 2 | The oldest schema whose code can still use the database |
 
@@ -43,7 +43,10 @@ A release raises the protocol only when a hint, a signed route, the way calls ar
 
 ## Mixing Versions in a Pool
 
-Servers in a pool do not need the same plugin version. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Every signed call carries the `X-Zooid-Protocol` and `X-Zooid-Min-Protocol` headers, and calls to the peer routes also carry the plugin version in `X-Zooid-Version`, so the receiver can tell. See [API](API.md#protocol).
+!!! warning "12.4.6.0 needs a matching version"
+    A server on 12.4.6.0 connects only to servers on 12.4.6.0 or a later version with the same protocol. Servers on 12.4.5.1 and older cannot sync with it, stream links from it, or join it. Update every connected server together. Connections, settings, and synced files stay as they are, and changes that wait in the queue are sent once both sides match.
+
+Servers in a pool do not need the same plugin version while their protocols match. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Every signed call carries the `X-Zooid-Protocol` and `X-Zooid-Min-Protocol` headers, and calls to the peer routes also carry the plugin version in `X-Zooid-Version`, so the receiver can tell. See [API](API.md#protocol).
 
 When the protocols do not overlap, the peer routes answer `426`, and changes for the other server wait in the queue while that server is paused. A caller that sends no protocol also gets `426`.
 

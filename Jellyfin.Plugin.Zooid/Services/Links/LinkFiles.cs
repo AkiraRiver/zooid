@@ -28,13 +28,8 @@ public sealed class LinkFiles
     /// <summary>The route the URL in every song link points at, whose Audio segment matters as the one in <see cref="VideoRoute"/> does.</summary>
     public const string AudioRoute = "Zooid/Audio";
 
-    /// <summary>
-    /// The deprecated route a video link's URL may hold, to be removed in a later feature release. It plays the
-    /// same as <see cref="VideoRoute"/>, and Content sync rewrites the link to that route.
-    /// </summary>
-    public const string LegacyRoute = "Zooid/Link";
-
-    private static readonly string[] Routes = { VideoRoute, AudioRoute, LegacyRoute };
+    /// <summary>The routes a .strm this plugin wrote may name. No controller answers the last one, which a link holds until a content scan updates it.</summary>
+    private static readonly string[] Routes = { VideoRoute, AudioRoute, "Zooid/Link" };
 
     private const string KeyFile = "zooid-link.key";
 
@@ -42,7 +37,6 @@ public sealed class LinkFiles
     private readonly string _keyPath;
     private readonly object _keyLock = new();
     private byte[]? _key;
-    private int _legacyRead;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkFiles"/> class.
@@ -63,10 +57,6 @@ public sealed class LinkFiles
     /// <returns>The loopback URL, with the link's secret.</returns>
     public string UrlFor(string linkId, bool song = false)
         => $"{_host.GetLocalApiUrl("127.0.0.1", "http", _host.HttpPort)}/{(song ? AudioRoute : VideoRoute)}/{linkId}?k={Secret(linkId)}";
-
-    /// <summary>Records a read of the deprecated route.</summary>
-    /// <returns><c>true</c> for the first read since the server started, which is the one worth a warning.</returns>
-    public bool FirstLegacyRead() => System.Threading.Interlocked.Exchange(ref _legacyRead, 1) == 0;
 
     /// <summary>Whether <paramref name="presented"/> is the secret for <paramref name="linkId"/>.</summary>
     /// <param name="linkId">The link's id.</param>

@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ApiController]
 [AllowAnonymous]
 [ZooidSigned]
-[Route("Zooid/Content")]
+[Route("Zooid/Peer")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidContentController : ControllerBase
 {
@@ -66,7 +66,7 @@ public class ZooidContentController : ControllerBase
     /// </summary>
     /// <param name="itemId">The item.</param>
     /// <returns>The piece hashes with the File ID and a permit in headers, 202 while they are made, 403 or 404 as for the file.</returns>
-    [HttpGet("Pieces/{itemId}")]
+    [HttpGet("Items/{itemId}/Pieces")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -156,8 +156,8 @@ public class ZooidContentController : ControllerBase
     /// <param name="itemId">The item.</param>
     /// <returns>The file, 403 when the Plays as user may not download, or 404 when the item is not offered.</returns>
     [ZooidStream]
-    [HttpGet("File/{itemId}")]
-    [HttpHead("File/{itemId}")]
+    [HttpGet("Items/{itemId}/File")]
+    [HttpHead("Items/{itemId}/File")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -185,7 +185,7 @@ public class ZooidContentController : ControllerBase
     /// <param name="streamIndex">The subtitle's media stream index.</param>
     /// <returns>The file, 403 when the Plays as user may not download, or 404 when the item or subtitle is not there.</returns>
     [ZooidStream]
-    [HttpGet("Companion/{itemId}/{streamIndex}")]
+    [HttpGet("Items/{itemId}/Companions/{streamIndex}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

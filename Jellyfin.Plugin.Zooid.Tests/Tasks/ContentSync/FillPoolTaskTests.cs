@@ -110,7 +110,7 @@ public sealed class FillPoolTaskTests : IDisposable
         await task.ExecuteAsync(new TaskProgress(), CancellationToken.None);
 
         Assert.NotEmpty(_handler.Requests);
-        Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
+        Assert.DoesNotContain(_handler.Requests, r => PoolSourceHandler.IsFile(r.Path));
         Assert.True(task.IsHidden);
         Assert.Equal("ZooidHoldings", task.Key);
         Assert.Empty(task.GetDefaultTriggers());

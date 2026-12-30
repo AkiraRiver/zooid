@@ -130,7 +130,7 @@ public sealed class ContentHintHandlerTests : IDisposable
     [InlineData(HintProtocol.ContentRemoved)]
     public async Task ApplyAsync_ItemGoneOnTheOrigin_DropsAsSourceGone(string? itemType)
     {
-        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
+        _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
 
         var result = await ApplyAsync(Hint(itemType: itemType));
 
@@ -162,8 +162,8 @@ public sealed class ContentHintHandlerTests : IDisposable
             Status = SyncStatus.Synced,
             StatusDate = DateTime.UtcNow
         });
-        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
-        _peer.On("/Zooid/Metadata/Images/" + QueueSamples.ItemId.ToString("N"), _ => QueuePeerHandler.JsonText("[]"));
+        _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
+        _peer.On("/Zooid/Peer/Items/" + QueueSamples.ItemId.ToString("N") + "/Images", _ => QueuePeerHandler.JsonText("[]"));
         var handler = HandlerWithRehomer();
 
         using var client = _peer.Client();
@@ -181,7 +181,7 @@ public sealed class ContentHintHandlerTests : IDisposable
     [Fact]
     public async Task ApplyAsync_OriginGivesNoPath_DropsAsUnreadable()
     {
-        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, null)));
+        _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, null)));
 
         var result = await ApplyAsync(Hint());
 
@@ -202,7 +202,7 @@ public sealed class ContentHintHandlerTests : IDisposable
         var origin = QueueSamples.Server();
         origin.LibraryMappings[0].FilterMode = mode;
         origin.LibraryMappings[0].FilteredItems.Add(new FilteredItem { Path = "/media/movies/Hidden" });
-        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, originPath)));
+        _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, originPath)));
 
         var result = await ApplyAsync(Hint(), origin);
 
@@ -220,7 +220,7 @@ public sealed class ContentHintHandlerTests : IDisposable
     [InlineData("/media/movies/a.STRM")]
     public async Task ApplyAsync_ItemIsAStrmOnTheOrigin_DropsAsFiltered(string originPath)
     {
-        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, originPath)));
+        _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, originPath)));
 
         var result = await ApplyAsync(Hint());
 
@@ -251,7 +251,7 @@ public sealed class ContentHintHandlerTests : IDisposable
             Status = SyncStatus.Synced,
             StatusDate = DateTime.UtcNow
         });
-        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, "/media/movies/a.mkv")));
+        _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.ItemsJson(QueueSamples.ItemId, "/media/movies/a.mkv")));
 
         var result = await ApplyAsync(Hint(), origin);
 
@@ -267,7 +267,7 @@ public sealed class ContentHintHandlerTests : IDisposable
     [Fact]
     public async Task ApplyAsync_OriginAnswersWithAnError_Throws()
     {
-        _peer.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
+        _peer.OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.InternalServerError);
 
         await Assert.ThrowsAnyAsync<System.Net.Http.HttpRequestException>(() => ApplyAsync(Hint()));
     }
@@ -318,7 +318,7 @@ public sealed class ContentHintHandlerTests : IDisposable
                 Status = SyncStatus.Synced,
                 StatusDate = DateTime.UtcNow
             });
-            _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
+            _peer.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
             var handler = HandlerWithScanTask();
 
             using var client = _peer.Client();

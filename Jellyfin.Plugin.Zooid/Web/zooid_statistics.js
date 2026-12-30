@@ -471,7 +471,7 @@ export default function (view) {
     function loadStatistics() {
         var status = getEl('statisticsStatus');
         if (status) status.textContent = '';
-        var space = apiRequest('PoolCache/Space?take=200', 'GET')
+        var space = apiRequest('Cache/Pool/Space?take=200', 'GET')
             .then(function (page) { return (page && page.Items) || []; })
             .catch(function () { return []; });
         Promise.all([apiRequest('Statistics', 'GET'), space]).then(function (both) { drawStatistics(both[0], both[1]); }).catch(function () {

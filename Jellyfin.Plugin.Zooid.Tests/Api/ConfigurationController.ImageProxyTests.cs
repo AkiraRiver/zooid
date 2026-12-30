@@ -70,7 +70,7 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
 
         await _harness.Configuration().GetSourceImage(ItemId);
 
-        Assert.Equal(new[] { "/Zooid/Metadata/Images/11111111111111111111111111111111/Primary" }, _requests);
+        Assert.Equal(new[] { "/Zooid/Peer/Items/11111111111111111111111111111111/Images/Primary" }, _requests);
     }
 
     /// <summary>
@@ -209,7 +209,7 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
     [Fact]
     public void Route_RequiresElevation()
     {
-        ControllerRouteAssert.Elevated(typeof(ConfigurationController), nameof(ConfigurationController.GetSourceImage), "GET", "ImageProxy");
+        ControllerRouteAssert.Elevated(typeof(ConfigurationController), nameof(ConfigurationController.GetSourceImage), "GET", "Config/Image");
     }
 
     private static HttpResponseMessage Image(byte[] bytes, string? contentType)

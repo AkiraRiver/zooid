@@ -429,7 +429,7 @@ public sealed class DownloadServiceTests : IDisposable
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri!.AbsolutePath.StartsWith(SourceServerClient.PiecesPath, StringComparison.Ordinal))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/Pieces", StringComparison.Ordinal))
             {
                 var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_pieces.ToBytes()) };
                 answer.Headers.Add(Jellyfin.Plugin.Zooid.Api.ZooidContentController.FileIdHeader, _pieces.FileId);

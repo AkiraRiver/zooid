@@ -17,10 +17,10 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 public partial class SourceServerClient
 {
     /// <summary>The route that reads a page of items.</summary>
-    public const string CatalogItemsPath = "/Zooid/Catalog/Items";
+    public const string CatalogItemsPath = "/Zooid/Peer/Catalog/Items";
 
     /// <summary>The route that lists the offered libraries.</summary>
-    public const string CatalogLibrariesPath = "/Zooid/Catalog/Libraries";
+    public const string CatalogLibrariesPath = "/Zooid/Peer/Catalog/Libraries";
 
     /// <summary>
     /// Builds a catalog question from the SDK's names for kinds, fields, and sort orders.

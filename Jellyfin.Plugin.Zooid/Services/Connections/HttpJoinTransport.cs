@@ -21,7 +21,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Connections;
 public sealed class HttpJoinTransport : IJoinTransport
 {
     /// <summary>The route a join request goes to.</summary>
-    public const string JoinPath = "/Zooid/Connect/Join";
+    public const string JoinPath = "/Zooid/Peer/Connect/Join";
 
     private readonly IHttpClientFactory _http;
     private readonly ILogger<HttpJoinTransport> _logger;

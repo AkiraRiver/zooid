@@ -109,7 +109,7 @@ async function openPage(opts) {
         }
         if (options.url === 'Library/VirtualFolders') return Promise.resolve([{ ItemId: 'lib1', Name: 'Films', Locations: ['/media/films'] }, { ItemId: 'lib2', Name: 'Shows', Locations: ['/media/shows', '/media/shows2'] }]);
         if (options.url === 'Users') return Promise.resolve([{ Id: 'u1', Name: 'Ana' }]);
-        if (options.url === 'Zooid/GetSourceLibraries') return Promise.resolve([{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }, { Id: 'their2', Name: 'Series', Locations: ['/srv/series'] }]);
+        if (options.url === 'Zooid/Config/SourceLibraries') return Promise.resolve([{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }, { Id: 'their2', Name: 'Series', Locations: ['/srv/series'] }]);
         return Promise.resolve({ Status: 200, Message: 'Done.' });
     };
     var mod = await loadScript('zooid_connections.js');
@@ -434,7 +434,7 @@ test('a failed read of their libraries offers to try again, and a retry draws th
     var calls = 0;
     var opened = await openPage({
         routes: {
-            'POST Zooid/GetSourceLibraries': function () {
+            'POST Zooid/Config/SourceLibraries': function () {
                 calls++;
                 return calls === 1 ? Promise.reject(new Error('down')) : [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }];
             }
@@ -489,7 +489,7 @@ test('a connection that takes the default libraries hides its own list and saves
 test('a mapping card ticks every folder not left out, saves an unticked folder as left out, and ticks every folder of a library it moves to', async function () {
     var opened = await openPage({
         routes: {
-            'POST Zooid/GetSourceLibraries': [
+            'POST Zooid/Config/SourceLibraries': [
                 { Id: 'their1', Name: 'Movies', Locations: ['/srv/movies', '/srv/movies2'] },
                 { Id: 'their2', Name: 'Series', Locations: ['/srv/series', '/srv/series2'] }
             ]
@@ -613,7 +613,7 @@ test('mappingsToSave leaves out the unticked folders their library still has, ta
 test('a mapping card leaves a left out folder unticked and ticks a folder their library added after it was saved', async function () {
     var opened = await openPage({
         edit: function (c) { var m = c.Servers[0].LibraryMappings[0]; m.SourceFolders = ['/srv/movies', '/srv/old']; m.ExcludedSourceFolders = ['/srv/old']; },
-        routes: { 'POST Zooid/GetSourceLibraries': [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/old', '/srv/movies', '/srv/movies-new'] }] }
+        routes: { 'POST Zooid/Config/SourceLibraries': [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/old', '/srv/movies', '/srv/movies-new'] }] }
     });
     var editor = await openEditor(opened, 'Den');
     await settle(30);

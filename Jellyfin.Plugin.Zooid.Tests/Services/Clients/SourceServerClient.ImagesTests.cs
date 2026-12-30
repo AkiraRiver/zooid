@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 public sealed class SourceServerClientImagesTests
 {
     private static readonly Guid Id = Guid.Parse("cccccccccccccccccccccccccccccccc");
-    private static readonly string Images = "/Zooid/Metadata/Images/" + Id.ToString("N");
+    private static readonly string Images = "/Zooid/Peer/Items/" + Id.ToString("N") + "/Images";
 
     /// <summary>
     /// An item's images are listed, and any failure returns null.

@@ -170,10 +170,10 @@ function metadataSpec() {
         name: 'Metadata',
         prefix: 'metadata',
         containerId: 'metadataSyncItemsTableContainer',
-        listEndpoint: 'MetadataItems',
-        statusEndpoint: 'MetadataStatus',
-        itemsEndpoint: 'MetadataItems',
-        retryEndpoint: 'MetadataItems/Queue',
+        listEndpoint: 'Sync/Metadata/Items',
+        statusEndpoint: 'Sync/Metadata/Status',
+        itemsEndpoint: 'Sync/Metadata/Items',
+        retryEndpoint: 'Sync/Metadata/Items/Queue',
         modalId: 'metadataSyncItemDetailModal',
         modalButtonPrefix: 'btnMetadataSyncModal',
         tasks: { refresh: { key: 'RefreshKey' }, sync: { key: 'SyncKey' } },
@@ -195,7 +195,7 @@ function metadataSpec() {
             statusFailed: 'ErrorItemStatusUpdate'
         },
         columns: function () { return []; },
-        statusRequest: function (item, status) { return { endpoint: 'MetadataItems/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } }; }
+        statusRequest: function (item, status) { return { endpoint: 'Sync/Metadata/Items/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } }; }
     };
 }
 
@@ -230,7 +230,7 @@ test('a bulk action posts the selected ids and reports how many were changed', a
     module.bulkIgnore();
     await flush();
     var post = page.requests.find(function (r) { return r.type === 'POST'; });
-    assert.equal(post.url, 'Zooid/MetadataItems/Ignore');
+    assert.equal(post.url, 'Zooid/Sync/Metadata/Items/Ignore');
     assert.deepEqual(JSON.parse(post.data), { Ids: ['a', 'b'] });
     assert.equal(statusText(view.querySelector('#syncStatus')), '2 items ignored.');
     assert.ok(module.table.log.includes('clear'));
@@ -264,7 +264,7 @@ test('retryErrors asks the server to requeue every errored row and says how many
     responses.push({ Updated: 2 });
     await module.retryErrors();
     var post = page.requests.find(function (r) { return r.type === 'POST'; });
-    assert.equal(post.url, 'Zooid/MetadataItems/Queue');
+    assert.equal(post.url, 'Zooid/Sync/Metadata/Items/Queue');
     assert.deepEqual(JSON.parse(post.data), { Ids: [], Status: 'Errored' });
     assert.equal(statusText(view.querySelector('#syncStatus')), '2 errored metadata items queued for retry.');
 });
@@ -299,7 +299,7 @@ test('setModalStatus posts the status change, closes the modal, and reports it',
     module.setModalStatus('Queued');
     await flush();
     var post = page.requests.find(function (r) { return r.type === 'POST'; });
-    assert.equal(post.url, 'Zooid/MetadataItems/Queue');
+    assert.equal(post.url, 'Zooid/Sync/Metadata/Items/Queue');
     assert.deepEqual(JSON.parse(post.data), { Ids: [9] });
     assert.equal(statusText(view.querySelector('#syncStatus')), 'Item status updated to Queued.');
     assert.equal(module.currentModalItem, null);

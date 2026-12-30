@@ -36,8 +36,8 @@ public partial class PeerController
     /// <param name="download">Whether the viewer is downloading the file, which also needs the Plays as user's download right.</param>
     /// <returns>The file, or 403 or 429 with the reason.</returns>
     [ZooidStream]
-    [HttpGet("Stream/{itemId}")]
-    [HttpHead("Stream/{itemId}")]
+    [HttpGet("Items/{itemId}/Stream")]
+    [HttpHead("Items/{itemId}/Stream")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status206PartialContent)]
@@ -158,7 +158,7 @@ public partial class PeerController
     /// <param name="libraryManager">Finds a file by its path.</param>
     /// <param name="sessions">Tracks the link streams that are open, or null when none are kept.</param>
     /// <returns>Whether the stream is allowed, with the item's ID and size when it is, and how this server rates the caller.</returns>
-    [HttpPost("Stream/Check")]
+    [HttpPost("Links/Check")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

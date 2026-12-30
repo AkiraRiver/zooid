@@ -98,7 +98,7 @@ public sealed class LinkRehomerTests : IDisposable
         await Rehomer(new LinkStubClientFactory(handler)).SettleGoneAsync(Link(), CancellationToken.None);
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
-        Assert.Equal("/Zooid/Peer/Stream/Check", sent!.RequestUri!.AbsolutePath);
+        Assert.Equal("/Zooid/Peer/Links/Check", sent!.RequestUri!.AbsolutePath);
         Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("/b/movies/Film.mkv", body.RootElement.GetProperty("Path").GetString());
         Assert.True(body.RootElement.GetProperty("Probe").GetBoolean());

@@ -22,7 +22,7 @@ public partial class ConfigurationController
     /// <param name="serverKey">The key of the server entry the image lives on, which defaults to the first source.</param>
     /// <param name="cancellationToken">Cancels the fetch from the source.</param>
     /// <returns>The image, or 404 when the server or image is unavailable.</returns>
-    [HttpGet("ImageProxy")]
+    [HttpGet("Config/Image")]
     [ProducesResponseType(Microsoft.AspNetCore.Http.StatusCodes.Status200OK)]
     [ProducesResponseType(Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound)]
     public async Task<ActionResult> GetSourceImage(

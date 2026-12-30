@@ -236,7 +236,7 @@ export default function (view) {
     function loadLinkCacheStatus() {
         var status = getEl('linkCacheStatus');
         if (!status) return;
-        apiRequest('LinkCache', 'GET').then(function (cache) {
+        apiRequest('Cache/Links', 'GET').then(function (cache) {
             if (!cache || !cache.Enabled) {
                 status.textContent = ZooidShared.t.tr('StatusLinkCacheOff');
                 return;
@@ -258,7 +258,7 @@ export default function (view) {
             destructive: true
         }).then(function (confirmed) {
             if (!confirmed) return;
-            apiRequest('LinkCache/Clear', 'POST').then(loadLinkCacheStatus).catch(loadLinkCacheStatus);
+            apiRequest('Cache/Links/Clear', 'POST').then(loadLinkCacheStatus).catch(loadLinkCacheStatus);
         });
     }
 

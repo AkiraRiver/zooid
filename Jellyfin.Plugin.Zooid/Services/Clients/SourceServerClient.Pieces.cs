@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 public partial class SourceServerClient
 {
     /// <summary>The route an item's piece list is read from.</summary>
-    public const string PiecesPath = "/Zooid/Content/Pieces/";
+    public static string PiecesPath(Guid itemId) => "/Zooid/Peer/Items/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "/Pieces";
 
     /// <summary>
     /// Reads an item's piece list, checked against the File ID the server names.
@@ -28,7 +28,7 @@ public partial class SourceServerClient
     public virtual async Task<SourcePieces?> GetPieceListAsync(Guid itemId, long size, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + PiecesPath + itemId.ToString("N"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + PiecesPath(itemId));
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.Accepted)
         {

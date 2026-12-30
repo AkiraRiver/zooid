@@ -17,9 +17,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// </summary>
 public class PageRouteTests
 {
-    // apiRequest('X'...), endpoint: 'X', listEndpoint: 'X', and the other spec endpoints. The quote after the path tells a whole path from a joined one.
+    // apiRequest('X'...), postSelection('X'...), route: 'X', endpoint: 'X', listEndpoint: 'X', and the other spec endpoints. The quote after the path tells a whole path from a joined one.
     private static readonly Regex Call = new(
-        @"(?:apiRequest\(\s*|[A-Za-z]*[eE]ndpoint\s*:\s*)'([A-Za-z0-9/_?=.-]+)'(\s*\+)?(?:[^,)]*,\s*'(GET|POST|PUT|DELETE)')?",
+        @"(?:apiRequest\(\s*|postSelection\(\s*|\broute\s*:\s*|[A-Za-z]*[eE]ndpoint\s*:\s*)'([A-Za-z0-9/_?=.-]+)'(\s*\+)?(?:[^,)]*,\s*'(GET|POST|PUT|DELETE)')?",
         RegexOptions.Compiled);
 
     /// <summary>

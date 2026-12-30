@@ -236,6 +236,13 @@ public sealed class JoinService
             return new JoinOutcome(503, null, ReasonText.Of(TranslationKeys.JoinOtherUnreachableRetry));
         }
 
+        // A server on an older version has no join route at this address.
+        if (status == 404)
+        {
+            Note(codeText, now, ReasonText.Of(TranslationKeys.JoinOtherVersion));
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinOtherVersion));
+        }
+
         if (status != 200 || answer is null)
         {
             Note(codeText, now, ReasonText.Of(TranslationKeys.JoinOtherRefused));

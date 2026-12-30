@@ -107,11 +107,11 @@ public sealed class SourceServerClientPeerTests
     [Fact]
     public async Task GetPersonByNameAsync_FoundMissingOrFailed_AreToldApart()
     {
-        var server = new ClientStubServer().On("/Zooid/Catalog/Items", seen => ClientStubServer.Json(seen.Body.Contains("\"PersonName\":\"AC/DC Jr.\"", StringComparison.Ordinal)
+        var server = new ClientStubServer().On("/Zooid/Peer/Catalog/Items", seen => ClientStubServer.Json(seen.Body.Contains("\"PersonName\":\"AC/DC Jr.\"", StringComparison.Ordinal)
             ? ClientJson.Page(1, ClientJson.Item(Guid.NewGuid(), "Person", name: "AC/DC Jr."))
             : ClientJson.Page(0)));
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError).Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.InternalServerError).Client();
 
         var found = await client.GetPersonByNameAsync("AC/DC Jr.");
         var missing = await client.GetPersonByNameAsync("Nobody");
@@ -238,10 +238,10 @@ public sealed class SourceServerClientPeerTests
     /// False: an image address a peer supplied could make this server call any server it names.
     /// </summary>
     [Theory]
-    [InlineData("https://elsewhere.example/Zooid/Metadata/Images/1/Primary")]
-    [InlineData("https://peer.example.evil.test/Zooid/Metadata/Images/1")]
+    [InlineData("https://elsewhere.example/Zooid/Peer/Items/1/Images/Primary")]
+    [InlineData("https://peer.example.evil.test/Zooid/Peer/Items/1/Images")]
     [InlineData("https://peer.example")]
-    [InlineData("http://peer.example/Zooid/Metadata/Images/1")]
+    [InlineData("http://peer.example/Zooid/Peer/Items/1/Images")]
     [InlineData("https://peer.example/Items/1/Images/Primary")]
     public async Task GetSignedAsync_AddressOffThisServersZooidRoutes_IsRefusedWithoutARequest(string url)
     {
@@ -261,10 +261,10 @@ public sealed class SourceServerClientPeerTests
     [Fact]
     public async Task GetSignedAsync_ZooidRouteOnThisServer_IsFetched()
     {
-        var server = new ClientStubServer().OnStatus("/Zooid/Metadata/Images/1/Primary", HttpStatusCode.OK, "img");
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Items/1/Images/Primary", HttpStatusCode.OK, "img");
         using var client = server.Client();
 
-        using var response = await client.GetSignedAsync("https://PEER.example/Zooid/Metadata/Images/1/Primary");
+        using var response = await client.GetSignedAsync("https://PEER.example/Zooid/Peer/Items/1/Images/Primary");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(Assert.Single(server.Seen).Authorization);
@@ -300,7 +300,7 @@ public sealed class SourceServerClientPeerTests
     public async Task OpenPeerStreamAsync_Request_CarriesCallerUserRangeAndNoRetry()
     {
         var user = Guid.Parse("0123456789abcdef0123456789abcdef");
-        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/item%201", HttpStatusCode.PartialContent, "bytes");
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Items/item%201/Stream", HttpStatusCode.PartialContent, "bytes");
         using var client = server.Client(pluginVersion: "7.7");
 
         using var response = await client.OpenPeerStreamAsync("item 1", new LinkGrant(user, true), "viewer 1", "bytes=10-", head: false, fill: true);
@@ -323,7 +323,7 @@ public sealed class SourceServerClientPeerTests
     [Fact]
     public async Task OpenPeerStreamAsync_MalformedRange_IsLeftOut()
     {
-        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Items/abc/Stream", HttpStatusCode.OK, "bytes");
         using var client = server.Client();
 
         using var response = await client.OpenPeerStreamAsync("abc", new LinkGrant(null, false), null, "bytes=abc", head: false, fill: false);
@@ -340,7 +340,7 @@ public sealed class SourceServerClientPeerTests
     public async Task OpenPeerStreamAsync_Download_SaysSo()
     {
         var user = Guid.Parse("0123456789abcdef0123456789abcdef");
-        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Items/abc/Stream", HttpStatusCode.OK, "bytes");
         using var client = server.Client();
 
         using var response = await client.OpenPeerStreamAsync("abc", new LinkGrant(user, false, Download: true), "viewer-1", null, head: false, fill: false);
@@ -378,7 +378,7 @@ public sealed class SourceServerClientPeerTests
     [InlineData(200, null, false, "The source answered 200: No detail")]
     public async Task CheckLinkStreamAsync_Answer_IsAllowedOnlyOnAParsedSuccess(int status, string? body, bool expectedAllowed, string? expectedReason)
     {
-        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/Check", (HttpStatusCode)status, body).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Links/Check", (HttpStatusCode)status, body).Client();
 
         var result = await client.CheckLinkStreamAsync(new LinkStreamCheckRequest { ItemId = "abc" });
 

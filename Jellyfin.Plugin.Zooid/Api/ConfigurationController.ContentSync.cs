@@ -35,7 +35,7 @@ public partial class ConfigurationController
     /// <param name="skip">How many rows to pass over before the page starts.</param>
     /// <param name="take">The most rows the page holds, clamped to 200.</param>
     /// <returns>A page of rows with the total count.</returns>
-    [HttpGet("Items")]
+    [HttpGet("Sync/Content/Items")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<SyncItemDto>> GetSyncItems(
         [FromServices] ContentSyncTableManager manager,
@@ -131,7 +131,7 @@ public partial class ConfigurationController
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <returns>The counts.</returns>
-    [HttpGet("Status")]
+    [HttpGet("Sync/Content/Status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<SyncStatusResponse> GetSyncStatus([FromServices] ContentSyncTableManager manager)
     {
@@ -159,7 +159,7 @@ public partial class ConfigurationController
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <returns>The total.</returns>
-    [HttpGet("PendingSize")]
+    [HttpGet("Sync/Content/PendingSize")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PendingSizeResponse> GetPendingSize([FromServices] ContentSyncTableManager manager)
     {
@@ -174,7 +174,7 @@ public partial class ConfigurationController
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <returns>How many rows were queued, or 500 when the table could not be written.</returns>
-    [HttpPost("RetryErroredItems")]
+    [HttpPost("Sync/Content/Items/Retry")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public ActionResult RetryErroredItems([FromServices] ContentSyncTableManager manager)
@@ -189,7 +189,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <param name="request">The source item IDs of the selected rows.</param>
     /// <returns>How many rows changed, or 400 when none was selected.</returns>
-    [HttpPost("IgnoreItems")]
+    [HttpPost("Sync/Content/Items/Ignore")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult IgnoreItems(
@@ -221,7 +221,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <param name="request">The source item IDs of the selected rows.</param>
     /// <returns>How many rows changed, or 400 when none was selected.</returns>
-    [HttpPost("QueueItems")]
+    [HttpPost("Sync/Content/Items/Queue")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult QueueItems(
@@ -251,7 +251,7 @@ public partial class ConfigurationController
     /// <param name="cache">Reads and empties the link cache.</param>
     /// <param name="filler">Reports how many files wait to be cached.</param>
     /// <returns>The cache's state.</returns>
-    [HttpGet("LinkCache")]
+    [HttpGet("Cache/Links")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult GetLinkCache([FromServices] Services.Links.LinkCache cache, [FromServices] Services.Links.LinkCacheFiller filler)
     {
@@ -276,7 +276,7 @@ public partial class ConfigurationController
     /// <summary>Empties the link cache. Links keep playing from their sources.</summary>
     /// <param name="cache">Reads and empties the link cache.</param>
     /// <returns>204 once the cache is empty.</returns>
-    [HttpPost("LinkCache/Clear")]
+    [HttpPost("Cache/Links/Clear")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public ActionResult ClearLinkCache([FromServices] Services.Links.LinkCache cache)
     {
@@ -292,7 +292,7 @@ public partial class ConfigurationController
     /// <param name="cache">Reads and empties the link cache.</param>
     /// <param name="request">The link ids of the files to drop.</param>
     /// <returns>How many files were dropped.</returns>
-    [HttpPost("LinkCache/Remove")]
+    [HttpPost("Cache/Links/Remove")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult RemoveCachedLinks([FromServices] Services.Links.LinkCache cache, [FromBody] BulkItemsRequest request)
@@ -326,7 +326,7 @@ public partial class ConfigurationController
     /// <param name="cache">Reads and empties the link cache.</param>
     /// <param name="request">The source item IDs of the selected rows.</param>
     /// <returns>How many links will be copied, how many of those come from the cache, and how many rows were skipped.</returns>
-    [HttpPost("PromoteItems")]
+    [HttpPost("Sync/Content/Items/Promote")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult PromoteItems(
@@ -383,7 +383,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <param name="serverKey">The key of the server entry whose libraries are counted.</param>
     /// <returns>One entry for each pair of libraries that has rows, or none for an unknown server.</returns>
-    [HttpGet("LibraryStorage")]
+    [HttpGet("Sync/Content/Libraries")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<List<LibraryStorage>> GetLibraryStorage(
         [FromServices] ContentSyncTableManager manager,
@@ -408,7 +408,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <param name="request">The IDs of the selected rows.</param>
     /// <returns>How many were queued, and why any were skipped.</returns>
-    [HttpPost("KeptCopies/Unkeep")]
+    [HttpPost("Sync/Content/Items/Unkeep")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult UnkeepCopies([FromServices] ContentSyncTableManager manager, [FromBody] Models.ContentSync.UnkeepRequest request)
@@ -467,7 +467,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <param name="request">The source item IDs of the selected rows.</param>
     /// <returns>How many rows were marked, and how many had no file.</returns>
-    [HttpPost("MarkSynced")]
+    [HttpPost("Sync/Content/Items/MarkSynced")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult MarkSynced(
@@ -529,7 +529,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Content sync table.</param>
     /// <param name="request">The source item IDs of the selected rows.</param>
     /// <returns>How many files were deleted, failed, and skipped.</returns>
-    [HttpPost("DeleteLocalItems")]
+    [HttpPost("Sync/Content/Items/Delete")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult DeleteLocalItems(

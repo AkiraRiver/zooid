@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ApiController]
 [AllowAnonymous]
 [ZooidSigned]
-[Route("Zooid/Catalog")]
+[Route("Zooid/Peer/Catalog")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidCatalogController : ControllerBase
 {

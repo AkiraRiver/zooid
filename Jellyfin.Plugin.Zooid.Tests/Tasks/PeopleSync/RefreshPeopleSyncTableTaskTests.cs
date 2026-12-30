@@ -134,7 +134,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         var items = names.Select((name, i) => "{\"Id\":\"aaaaaaaa-1111-0000-0000-00000000000" + (i + 1) + "\",\"Name\":" + (name.Length == 0 ? "null" : "\"" + name + "\"") + ",\"Type\":\"Person\",\"Overview\":\"from source\"}");
         var body = "{\"Items\":[" + string.Join(",", items) + "],\"TotalRecordCount\":" + names.Length + "}";
 
-        _factory.HandlerFor(ServerKey).OnJson("/Zooid/Catalog/Items", body);
+        _factory.HandlerFor(ServerKey).OnJson("/Zooid/Peer/Catalog/Items", body);
     }
 
     private int LibraryReads => _libraryStub.Calls.Count(c => c.Name == nameof(ILibraryManager.GetItemList));
@@ -193,7 +193,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         var work = await new Probe(this).List(Source());
 
         Assert.Empty(work);
-        Assert.Equal(0, _factory.HandlerFor(ServerKey).CountOf("/Zooid/Catalog/Items"));
+        Assert.Equal(0, _factory.HandlerFor(ServerKey).CountOf("/Zooid/Peer/Catalog/Items"));
     }
 
     /// <summary>
@@ -209,7 +209,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         LocalPerson("Alice Smith");
         if (error)
         {
-            _factory.HandlerFor(ServerKey).On("/Zooid/Catalog/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            _factory.HandlerFor(ServerKey).On("/Zooid/Peer/Catalog/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         }
         else
         {
@@ -420,7 +420,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
                 break;
             case "source-error":
                 LocalPerson("Alice Smith");
-                _factory.HandlerFor(ServerKey).On("/Zooid/Catalog/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                _factory.HandlerFor(ServerKey).On("/Zooid/Peer/Catalog/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
                 break;
             default:
                 LocalPerson("Alice Smith");

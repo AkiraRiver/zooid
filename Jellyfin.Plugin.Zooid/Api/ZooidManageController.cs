@@ -31,7 +31,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ApiController]
 [AllowAnonymous]
 [ZooidSigned]
-[Route("Zooid/Manage")]
+[Route("Zooid/Peer/Manage")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidManageController : ControllerBase
 {

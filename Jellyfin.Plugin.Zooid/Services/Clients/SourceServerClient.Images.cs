@@ -21,7 +21,7 @@ public partial class SourceServerClient
     /// </summary>
     /// <param name="itemId">The source id of the item.</param>
     /// <returns>The path under the Server URL.</returns>
-    public static string ImagesPath(Guid itemId) => "/Zooid/Metadata/Images/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+    public static string ImagesPath(Guid itemId) => "/Zooid/Peer/Items/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "/Images";
 
     /// <summary>
     /// Gets the route that serves one of an item's images.

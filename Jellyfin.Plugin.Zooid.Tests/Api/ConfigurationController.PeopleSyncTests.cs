@@ -231,11 +231,11 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
     /// False: any signed in user could requeue or ignore people sync.
     /// </summary>
     [Theory]
-    [InlineData(nameof(ConfigurationController.GetPeopleSyncItem), "GET", "PeopleItems/{id}")]
-    [InlineData(nameof(ConfigurationController.GetPeopleSyncItems), "GET", "PeopleItems")]
-    [InlineData(nameof(ConfigurationController.GetPeopleSyncStatus), "GET", "PeopleStatus")]
-    [InlineData(nameof(ConfigurationController.QueuePeopleSyncItems), "POST", "PeopleItems/Queue")]
-    [InlineData(nameof(ConfigurationController.IgnorePeopleSyncItems), "POST", "PeopleItems/Ignore")]
+    [InlineData(nameof(ConfigurationController.GetPeopleSyncItem), "GET", "Sync/People/Items/{id}")]
+    [InlineData(nameof(ConfigurationController.GetPeopleSyncItems), "GET", "Sync/People/Items")]
+    [InlineData(nameof(ConfigurationController.GetPeopleSyncStatus), "GET", "Sync/People/Status")]
+    [InlineData(nameof(ConfigurationController.QueuePeopleSyncItems), "POST", "Sync/People/Items/Queue")]
+    [InlineData(nameof(ConfigurationController.IgnorePeopleSyncItems), "POST", "Sync/People/Items/Ignore")]
     public void Route_RequiresElevation(string action, string verb, string template)
     {
         ControllerRouteAssert.Elevated(typeof(ConfigurationController), action, verb, template);

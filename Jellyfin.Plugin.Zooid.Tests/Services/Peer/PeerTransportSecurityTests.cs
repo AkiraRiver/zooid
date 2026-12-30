@@ -321,15 +321,16 @@ public sealed class PeerTransportSecurityTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 1, true)]
-    [InlineData(2, 1, true)]
-    [InlineData(2, 2, false)]
+    [InlineData(2, 2, true)]
+    [InlineData(3, 2, true)]
+    [InlineData(3, 3, false)]
+    [InlineData(1, 1, false)]
     [InlineData(0, 0, false)]
     public void Compatible_NeedsTheProtocolsToOverlap(int peerProtocol, int peerMin, bool expected)
     {
         // This build speaks protocol 1 down to 1.
-        Assert.Equal(1, HintProtocol.ProtocolVersion);
-        Assert.Equal(1, HintProtocol.MinProtocolVersion);
+        Assert.Equal(2, HintProtocol.ProtocolVersion);
+        Assert.Equal(2, HintProtocol.MinProtocolVersion);
         Assert.Equal(expected, HintProtocol.Compatible(peerProtocol, peerMin));
     }
 

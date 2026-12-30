@@ -25,7 +25,7 @@ Each signed call covers its method, path, query, `Range` header, and body. Each 
 | HTTPS | On, for any public address | Zooid refuses plain `http://` to a public address. Plain HTTP works only inside a private network, with **Allow private network address** on |
 | Request body size | At least 16 MB | A signed body may be up to 16 MB, such as a large batch of changes |
 | Read timeout | At least 5 minutes | A slow answer may take up to 5 minutes before the caller gives up |
-| Buffering of answers | Off for `/zooid/content/file/`, `/zooid/content/companion/`, `/zooid/peer/stream/`, and `/zooid/depot/file/` | These stream whole files. Buffering delays playback and fills the proxy's disk |
+| Buffering of answers | Off for `/zooid/peer/items/{id}/stream`, `/zooid/peer/items/{id}/file`, `/zooid/peer/items/{id}/companions/`, and `/zooid/peer/depot/items/{id}/file` | These stream whole files. Buffering delays playback and fills the proxy's disk |
 | Range requests | Passed through | Players seek with ranges, and downloads resume with them |
 | Caching | Off for `/zooid/` | Every answer is signed for one call only, so a cached answer never fits another |
 
@@ -54,7 +54,7 @@ location / {
     client_max_body_size 32m;
 }
 
-location ~ ^/zooid/(content/(file|companion)|peer/stream|depot/file)/ {
+location ~ ^/zooid/peer/(depot/)?items/[^/]+/(stream|file|companions) {
     proxy_pass http://127.0.0.1:8096;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

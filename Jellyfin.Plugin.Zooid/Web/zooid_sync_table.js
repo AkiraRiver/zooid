@@ -266,7 +266,7 @@ export function createSyncTableKit(ctx) {
                 btn.disabled = true;
                 btn.querySelector('span').textContent = ZooidShared.t.tr('StatusStarting');
 
-                ZooidShared.apiRequest('Tasks/' + task.key + '/Run', 'POST').then(function() {
+                ZooidShared.apiRequest('Config/Tasks/' + task.key + '/Run', 'POST').then(function() {
                     _activePollIntervals.push(ZooidShared.pollTaskProgress(btn, task.key, label, function() {
                         self.loadAll();
                     }));
