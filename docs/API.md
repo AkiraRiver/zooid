@@ -301,9 +301,9 @@ Says which server this is and what it applies, so a caller can tell a missing pl
 ```json
 {
   "ServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
-  "PluginVersion": "12.4.0.0",
-  "ProtocolVersion": 1,
-  "MinProtocolVersion": 1,
+  "PluginVersion": "12.4.6.0",
+  "ProtocolVersion": 2,
+  "MinProtocolVersion": 2,
   "Accepts": ["Metadata", "People", "Content"],
   "Features": ["Link"]
 }
@@ -1422,7 +1422,7 @@ The **Connections** page manages a connection that names this server as its mana
 
 ### GET /zooid/connections/{serverid}/managed
 
-Answers what the managed server shows this one, as [GET /zooid/manage](#get-zooidpeermanage). Its `200`, or its `403` that says it does not name this server as its manager, also sets whether its row shows **Managed**. A bare `403`, such as from its **Address lock**, is `502` here and leaves the badge.
+Answers what the managed server shows this one, as [GET /zooid/peer/manage](#get-zooidpeermanage). Its `200`, or its `403` that says it does not name this server as its manager, also sets whether its row shows **Managed**. A bare `403`, such as from its **Address lock**, is `502` here and leaves the badge.
 
 | Status | Meaning |
 | :--- | :--- |

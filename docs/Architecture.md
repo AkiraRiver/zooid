@@ -199,7 +199,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 ### Protocol
 
-`Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `1`. Every signed request carries them in its headers, and a Peer request also carries the plugin version in `X-Zooid-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap or the caller sends no protocol. It is on every peer route but `GET /zooid/peer/capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
+`Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `2`. Every signed request carries them in its headers, and a Peer request also carries the plugin version in `X-Zooid-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap or the caller sends no protocol. It is on every peer route but `GET /zooid/peer/capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
 
 ### API
 
@@ -208,13 +208,13 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, vouches, media segments, stamps |
 | `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, link details, link images, this server's links, removals, copies |
 | `ZooidCatalogController` | `/zooid/peer/catalog` | Signed | The offered libraries and a page of their items |
-| `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
+| `ZooidContentController` | `/zooid/peer` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
 | `ZooidDepotController` | `/zooid/peer/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
-| `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
+| `ZooidMetadataController` | `/zooid/peer` | Signed | An item's image list and each image |
 | `ConnectController` | `/zooid/peer/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
 | `LinkController` | `/zooid/videos`, `/zooid/audio` | This server only, with the link's secret | The address a `.strm` holds |
 | `ZooidManageController` | `/zooid/peer/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
-| `ManagedController` | `/zooid/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
+| `ManagedController` | `/zooid/connections/{serverid}/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
 | `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, and stamp lookups |
 | `ConfigurationController` | `/zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
@@ -339,7 +339,7 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/vid
 | Keep played links locally | `LinkCache`, `LinkCacheFiller` |
 | Check each link still streams | `LinkVerifier` through `POST /zooid/peer/links/describe`, during **Sync content** |
 | Move a link to another holder | `LinkRehomer` |
-| Hold a title as a copy | `AlwaysKeep`, `KeptCopies/Unkeep` |
+| Hold a title as a copy | `AlwaysKeep`, `POST /zooid/sync/content/items/unkeep` |
 
 `SyncItems.StorageMode` is `Copy`, `Link`, `Promoting` for a link becoming a copy, or `Unkeeping` for a copy going back to a link.
 
@@ -377,7 +377,7 @@ Zooid is also a metadata and image provider that Jellyfin calls on a refresh, an
 | :--- | :--- |
 | Answer Jellyfin for each media type | `PeerMetadataProvider<TItem, TInfo>` and its subclasses, and `PeerImageProvider`, each in a file of its own in `Services/Providers/` |
 | List the sources that can answer a lookup | `ParentDirectory` |
-| Find the item on a source and read its metadata and images | `PeerMetadataSource`, through `POST /zooid/peer/lookup` and `/zooid/metadata/images` |
+| Find the item on a source and read its metadata and images | `PeerMetadataSource`, through `POST /zooid/peer/lookup` and `/zooid/peer/items/{itemid}/images` |
 | Keep the fill from being announced as an edit made here | `ProviderFills` |
 | Read the sources' media segments into each Metadata row on a scan, and write them to the local segment table on sync | `RefreshMetadataSyncTableTask` through `POST /zooid/peer/segments` and `MediaSegmentsValue.Choose`, then `SyncMissingMetadataTask` into `MediaSegmentStore` |
 | Answer the source's media segments, with the server they were first made on | `PeerSegmentReader` |
@@ -389,11 +389,11 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 
 ## Database
 
-`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. No older schema is brought forward, so a database from one is kept as an `.older-*` backup and a fresh one started. The three newest backups of each kind stay.
+`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. `SyncSchema.Migrate` brings a database from schema 2 forward by adding the tables it lacks. One from an older schema is kept as an `.older-*` backup, and a fresh one is started. The three newest backups of each kind stay.
 
 `Services/Database/SyncSchema` creates every table and holds the version.
 
-* `CurrentSchemaVersion` is the schema this build writes, which is `2`.
+* `CurrentSchemaVersion` is the schema this build writes, which is `3`.
 * `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `2`. It rises only when a step alters or deletes something older code relies on.
 * A schema step raises `CurrentSchemaVersion` and adds the step that brings the version before it forward.
 
