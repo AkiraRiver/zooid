@@ -28,7 +28,11 @@ public interface ILinkRegistry
     /// <returns>The link, or null.</returns>
     LinkEntry? Find(string linkPath) => null;
 
-    /// <summary>Forgets what was read, so a link just written or removed is seen on the next lookup.</summary>
+    /// <summary>Takes in a link just written, so the next lookup sees it without reading every other link again.</summary>
+    /// <param name="row">The link's row.</param>
+    void Written(Models.ContentSync.SyncItem row) => Invalidate();
+
+    /// <summary>Forgets what was read, so a link just removed is seen on the next lookup.</summary>
     void Invalidate()
     {
     }

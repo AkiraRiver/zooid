@@ -1161,7 +1161,7 @@ Every link this server writes holds a URL to this route on this server's own loo
 
 ### GET /zooid/videos/{linkid}?k={secret}
 
-The route also answers at the address below, for a link that **Sync content** has not written again.
+The address below is for a link that **Sync content** has not written again. It makes the same checks and answers `307` with this one.
 
 #### GET /zooid/link/{linkid}?k={secret}
 
@@ -1180,6 +1180,7 @@ A cached link plays from the link cache and asks nothing of the source. Otherwis
 | :--- | :--- |
 | `200` | The file |
 | `206` | The part of the file the range asked for |
+| `307` | The request came to `/zooid/link/`, and goes on at `/zooid/videos/` |
 | `403` | The request did not come from this server, the secret does not match, or nobody here asked to play the link |
 | `404` | No row in the Content sync table has that ID, or the row is not a link |
 | `502` | The source could not be reached |

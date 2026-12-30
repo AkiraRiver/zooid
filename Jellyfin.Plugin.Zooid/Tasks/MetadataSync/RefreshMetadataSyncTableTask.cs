@@ -351,6 +351,9 @@ public class RefreshMetadataSyncTableTask
         var fieldsWithoutCast = fields.Where(f => f != ItemFields.People).ToArray();
         var castFetches = 0;
 
+        // One limit covers every library, since each request has the source build fifty whole items.
+        using var fetches = new SemaphoreSlim(chunksPerMappingParallelism, chunksPerMappingParallelism);
+
         async Task FetchHeavyAsync(LibraryMapping mapping, IReadOnlyList<Guid> allIds, bool isFolder, CancellationToken ct)
         {
             if (allIds.Count == 0) return;
@@ -394,7 +397,17 @@ public class RefreshMetadataSyncTableTask
                 new ParallelOptions { MaxDegreeOfParallelism = chunksPerMappingParallelism, CancellationToken = ct },
                 async (chunk, innerCt) =>
                 {
-                    var items = await client.GetItemsByIdsAsync(chunk, requested, batchSize: heavyBatchSize, cancellationToken: innerCt).ConfigureAwait(false);
+                    List<BaseItemDto> items;
+                    await fetches.WaitAsync(innerCt).ConfigureAwait(false);
+                    try
+                    {
+                        items = await client.GetItemsByIdsAsync(chunk, requested, batchSize: heavyBatchSize, cancellationToken: innerCt).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        fetches.Release();
+                    }
+
                     foreach (var item in items)
                     {
                         work.Add(new MetadataWork(source, mapping, item, isFolder, castFetched));
@@ -499,7 +512,10 @@ public class RefreshMetadataSyncTableTask
 
         var all = new ConcurrentBag<Guid>();
         var changed = new ConcurrentBag<Guid>();
-        await DiscoverMatchingIdsAsync(source.Client, mapping, sourceLibraryId, includeTypes, localPaths, all, progressKey, reportDiscovery, null, cancellationToken).ConfigureAwait(false);
+
+        // A higher ranked server lists only its changes too, so its other files are told by their rows.
+        var held = HeldByHigherServers(source);
+        await DiscoverMatchingIdsAsync(source.Client, mapping, sourceLibraryId, includeTypes, localPaths, all, progressKey, reportDiscovery, null, cancellationToken, held).ConfigureAwait(false);
         await DiscoverMatchingIdsAsync(source.Client, mapping, sourceLibraryId, includeTypes, localPaths, changed, progressKey + "|changed", reportDiscovery, changedSince, cancellationToken).ConfigureAwait(false);
         var changedIds = new HashSet<Guid>(changed);
         foreach (var id in new HashSet<Guid>(all).Where(candidate => changedIds.Contains(candidate) || !ExistingRows.ContainsKey((mapping.SourceLibraryId, candidate.ToString("N", CultureInfo.InvariantCulture)))))
@@ -508,7 +524,7 @@ public class RefreshMetadataSyncTableTask
         }
     }
 
-    /// <summary>Pages one source library for paths and collects the ids that match a local path.</summary>
+    /// <summary>Pages one source library for paths and collects the ids that match a local path, leaving out paths another server's rows hold.</summary>
     private async Task DiscoverMatchingIdsAsync(
         SourceServerClient client,
         LibraryMapping mapping,
@@ -519,7 +535,8 @@ public class RefreshMetadataSyncTableTask
         string progressKey,
         Action<string, long, long> reportDiscovery,
         DateTime? changedSince,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<string>? heldElsewhere = null)
     {
         if (localPaths.Count == 0) return;
 
@@ -587,7 +604,7 @@ public class RefreshMetadataSyncTableTask
 
                 // A higher ranked server already described this file, so it is not fetched again.
                 var localPath = PathUtilities.TranslatePath(item.Path, mapping.SourceRootFor(item.Path), mapping.LocalRootPath);
-                if (localPaths.ContainsKey(localPath) && !ClaimedByHigherServer(localPath))
+                if (localPaths.ContainsKey(localPath) && !ClaimedByHigherServer(localPath) && heldElsewhere?.Contains(localPath) != true)
                 {
                     matchedIds.Add(item.Id.Value);
                 }

@@ -575,6 +575,11 @@ public abstract class SyncTableManagerBase<TRecord, TKey> : ISyncTableManager<TR
     }
 
     /// <summary>
+    /// Gets how many times this table was written since the server started, which tells a reader that kept its rows whether they still hold.
+    /// </summary>
+    public long Writes => Database.WritesTo(TableName);
+
+    /// <summary>
     /// Executes a write on the write connection under the write lock. Errors propagate, and the caller decides whether to retry.
     /// </summary>
     /// <param name="writeOperation">The write to run.</param>
@@ -589,6 +594,7 @@ public abstract class SyncTableManagerBase<TRecord, TKey> : ISyncTableManager<TR
             lock (WriteLock)
             {
                 writeOperation(Connection);
+                Database.CountWrite(TableName);
             }
         }
         catch (SqliteException ex)

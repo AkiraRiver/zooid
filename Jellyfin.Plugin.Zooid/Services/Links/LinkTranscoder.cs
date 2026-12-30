@@ -176,7 +176,7 @@ public sealed class LinkTranscoder
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
             deadline.CancelAfter(SegmentTimeout);
-            response = await client.OpenTranscodeSegmentAsync(route.ItemId, segment, viewer, playSession, values, deadline.Token).ConfigureAwait(false);
+            response = await OpenSegmentAsync(client, route.ItemId, segment, viewer, playSession, values, deadline.Token).ConfigureAwait(false);
             _health.Answered(server.Key);
             if (response.IsSuccessStatusCode)
             {
@@ -204,6 +204,30 @@ public sealed class LinkTranscoder
         response?.Dispose();
         client.Dispose();
         return null;
+    }
+
+    /// <summary>
+    /// Asks for a segment, and once more after a dropped connection or a failure of the source. Giving up starts a transcode here beside
+    /// the source's, which costs both servers far more than a second request.
+    /// </summary>
+    private static async Task<HttpResponseMessage> OpenSegmentAsync(SourceServerClient client, string itemId, string segment, string viewer, string playSession, Dictionary<string, string> values, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await client.OpenTranscodeSegmentAsync(itemId, segment, viewer, playSession, values, cancellationToken).ConfigureAwait(false);
+            if ((int)response.StatusCode is < 500 or StatusCodes.Status501NotImplemented)
+            {
+                return response;
+            }
+
+            response.Dispose();
+        }
+        catch (HttpRequestException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The second request says whether the source is gone.
+        }
+
+        return await client.OpenTranscodeSegmentAsync(itemId, segment, viewer, playSession, values, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

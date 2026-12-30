@@ -110,7 +110,7 @@ public sealed class LinkWriter
         }
 
         _files.Write(path, row.SourceItemId, replace);
-        _links.Invalidate();
+        _links.Written(row);
 
         _logger.LogDebug("Linked {FileName} at {LocalPath}", FormatUtilities.SanitizeForLog(Path.GetFileName(row.SourcePath)), FormatUtilities.SanitizeForLog(path));
     }

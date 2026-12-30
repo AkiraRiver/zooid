@@ -25,7 +25,7 @@ http://127.0.0.1:{port}{base URL}/zooid/videos/{id}?k={secret}
 
 No credential for the source is ever written into a file. When someone presses play, the linking server asks the source whether the play is allowed, then streams the file from the source with seeks passed through as byte ranges. Direct play, direct stream, and transcoding all work on the linking server, and the client never sees the link's address. The source can also transcode, and then the linking server only passes the result on. See [Transcoding on the Source](#transcoding-on-the-source).
 
-The path has a `videos` segment since other plugins hold an answer in memory while they look for a page to change, and most leave out paths with that segment. A link that points at `/zooid/link/` still plays, and the next **Sync content** run writes it again.
+The path has a `videos` segment since other plugins hold an answer in memory while they look for a page to change, and most leave out paths with that segment. A link that points at `/zooid/link/` still plays, since that address sends its caller on to this one, and the next **Sync content** run writes it again.
 
 ## Setting Up
 
@@ -89,7 +89,7 @@ The switch is on the source, under **Allow linking** on the connection for the l
 * **Both servers' rules apply.** The viewer needs permission to transcode video on the linking server, and the **Plays as** user needs it on the source.
 * **The stream limits and link speed apply**, as for any link stream.
 * **It covers HLS**, which Jellyfin's own apps use to transcode, whether the video is transcoded or copied into another container.
-* **It ends with the playback.** A stop report ends the transcode on the source, and one with no request and no report ends after a minute.
+* **It ends with the playback.** A stop report ends the transcode on the source, and so does a new one for the same player, as after a change of quality. One with no request and no report from the app ends after a minute.
 
 The linking server transcodes the play itself, as it does with the switch off, in these cases:
 
@@ -408,6 +408,7 @@ The link cache logs why a file was not cached:
 
 ## Limitations
 
+* **Plugins that analyze files read links too.** Intro Skipper starts ffmpeg for every episode of a season when one of them changes, and a link gives it nothing to read unless someone is playing it. Leave linked libraries out in such a plugin's settings, and let the source detect the segments.
 * **Every byte passes through the linking server.** Clients only know that server, so it relays what the source sends. It needs the bandwidth for each play, both down and up.
 * **The first look at a subtitle takes the source a moment**, since Jellyfin reads the whole file there to extract it, as it does for a viewer on the source itself. It is kept after that.
 * **A source must be up.** A link cannot play while its source is unreachable, unless another server it pulls from holds the same file or the file is in the link cache.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +24,9 @@ namespace Jellyfin.Plugin.Zooid.Services.MetadataSync;
 [PluginService(ServiceLifetime.Transient)]
 public class MetadataSyncTableService
 {
+    /// <summary>How many items are read from the library at once.</summary>
+    private const int ReadBatch = 500;
+
     private readonly ILogger<MetadataSyncTableService> _logger;
     private readonly ILibraryManager _libraryManager;
     private readonly ILocalItems _localItems;
@@ -139,9 +143,29 @@ public class MetadataSyncTableService
             return (new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase));
         }
 
-        var (leaves, folders) = IndexByPath(root.GetRecursiveChildren(), _libraryManager.GetItemById);
+        var children = root.GetRecursiveChildren();
+        var read = ReadTogether(children);
+        var (leaves, folders) = IndexByPath(children, id => read.TryGetValue(id, out var item) ? item : _libraryManager.GetItemById(id));
         LinkPaths.AddAliases(leaves, _links);
         return (leaves, folders);
+    }
+
+    /// <summary>
+    /// Reads the library's own copies of many items a few hundred at a time. One by one, a large library is a query for each item on every
+    /// scan, and pushes the items people are browsing out of Jellyfin's cache.
+    /// </summary>
+    private Dictionary<Guid, BaseItem> ReadTogether(IEnumerable<BaseItem> children)
+    {
+        var read = new Dictionary<Guid, BaseItem>();
+        foreach (var ids in children.Select(child => child.Id).Distinct().Chunk(ReadBatch))
+        {
+            foreach (var item in _libraryManager.GetItemList(new InternalItemsQuery { ItemIds = ids, IncludeOwnedItems = true, GroupByPresentationUniqueKey = false }) ?? Array.Empty<BaseItem>())
+            {
+                read[item.Id] = item;
+            }
+        }
+
+        return read;
     }
 
     /// <summary>

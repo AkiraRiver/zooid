@@ -193,6 +193,42 @@ public sealed class LinkControllerTests : IDisposable
     }
 
     /// <summary>
+    /// A granted read at the old address is sent on to the new one with its secret, and a read with no permission is not.
+    /// True: a link written before the address moved streams past plugins that hold answers in memory, with no sync first.
+    /// False: the whole film would sit in memory before its first byte arrives, or a refused caller would be shown the way in.
+    /// </summary>
+    /// <param name="granted">Whether someone here asked to play the link.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Get_AtTheOldAddress_IsSentToTheNewOne(bool granted)
+    {
+        var files = Files();
+        _harness.Content.Upsert(Row(StorageMode.Link));
+        if (granted)
+        {
+            _grants.Grant(LinkId, Guid.NewGuid());
+        }
+
+        var controller = Controller(files);
+        controller.Request.PathBase = "/jellyfin";
+        controller.Request.Path = "/" + LinkFiles.OtherRoute + "/" + LinkId;
+
+        var result = await controller.Get(LinkId, SecretOf(files, LinkId));
+
+        if (!granted)
+        {
+            Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeResult>(result).StatusCode);
+            return;
+        }
+
+        var sent = Assert.IsType<RedirectResult>(result);
+        Assert.Equal("/jellyfin" + new Uri(files.UrlFor(LinkId)).PathAndQuery, sent.Url);
+        Assert.Equal((false, true), (sent.Permanent, sent.PreserveMethod));
+        Assert.Empty(_harness.PeerPaths);
+    }
+
+    /// <summary>
     /// A source that answers a granted link with an error has its status passed to the player.
     /// True: the player hears the source's own refusal.
     /// False: a refused stream would look like an empty file, or a success.

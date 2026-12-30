@@ -252,6 +252,31 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : PluginSchedu
     protected bool ClaimedByHigherServer(string priorityKey) => _claimedByHigherServers.Contains(priorityKey);
 
     /// <summary>
+    /// The collision keys of the rows held by servers ranked above one, leaving out a server whose listing failed this run.
+    /// A run that lists only what changed hears nothing of the rest from the higher server, and must not take that for an item nobody holds.
+    /// </summary>
+    /// <param name="source">The server being listed.</param>
+    /// <returns>The keys.</returns>
+    protected HashSet<string> HeldByHigherServers(ScanSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var higher = Sources.Where(other => other.Priority < source.Priority && _listedCleanly.Contains(other.Key)).Select(other => other.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (higher.Count > 0)
+        {
+            foreach (var row in ExistingRows.Values)
+            {
+                if (row.ServerKey is { } owner && higher.Contains(owner) && PriorityKeyOf(row) is { } key)
+                {
+                    held.Add(key);
+                }
+            }
+        }
+
+        return held;
+    }
+
+    /// <summary>
     /// Gets the same collision key from a stored row, so a row that lost to another server is retired and not treated as a removal.
     /// </summary>
     /// <param name="record">The stored row to read the key from.</param>

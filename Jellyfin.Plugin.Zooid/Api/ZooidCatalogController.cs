@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Mime;
+using System.Threading;
+using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Connections;
@@ -23,6 +25,12 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidCatalogController : ControllerBase
 {
+    /// <summary>
+    /// How many pages are built at once for every other server together. Another server's scan asks for many at a time, and half the
+    /// processor is left for the people watching here.
+    /// </summary>
+    private static readonly SemaphoreSlim Building = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+
     private readonly CatalogService _catalog;
     private readonly ConnectionBook _book;
 
@@ -58,10 +66,23 @@ public class ZooidCatalogController : ControllerBase
     /// <returns>The page, in the shape Jellyfin's own item API returns.</returns>
     [HttpPost("Items")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<QueryResult<BaseItemDto>> Items([FromBody] CatalogQuery query)
+    public async Task<ActionResult<QueryResult<BaseItemDto>>> Items([FromBody] CatalogQuery query)
     {
         var server = Caller();
-        return server is null ? StatusCode(StatusCodes.Status403Forbidden) : Ok(_catalog.Items(server, query));
+        if (server is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        await Building.WaitAsync(HttpContext.RequestAborted).ConfigureAwait(false);
+        try
+        {
+            return Ok(_catalog.Items(server, query));
+        }
+        finally
+        {
+            Building.Release();
+        }
     }
 
     private Models.Configuration.SourceServer? Caller()

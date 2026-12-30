@@ -213,6 +213,45 @@ public sealed class LinkPlaybackReporterTests
         Assert.Equal(0, factory.Requests);
     }
 
+    /// <summary>
+    /// Progress Jellyfin repeats for a silent player is not reported while it transcodes, and a new play session is reported at once.
+    /// True: a closed app lets the source's transcode end, and a change of quality ends the old one.
+    /// False: the source would go on transcoding for nobody, or run two transcodes for one viewer.
+    /// </summary>
+    [Fact]
+    public async Task PlaybackProgress_AutomatedIsLeftOut_AndANewPlaySessionIsNot()
+    {
+        var viewer = new User("joe", "Default", "Default");
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        _grants.Grant(Link.LinkId, viewer.Id, new LinkRoute("b", "bbbb"));
+        using var reporter = Reporter(new LinkStubClientFactory(handler), viewer);
+        await reporter.StartAsync(CancellationToken.None);
+        var onProgress = (EventHandler<PlaybackProgressEventArgs>)_sessionStub.Calls.Single(c => c.Name == "add_PlaybackProgress").Args[0]!;
+        var session = new MediaBrowser.Controller.Session.SessionInfo(_sessions, NullLogger.Instance) { Id = "tv", PlayState = new MediaBrowser.Model.Session.PlayerStateInfo { PlayMethod = MediaBrowser.Model.Session.PlayMethod.Transcode } };
+
+        void Progress(string play, bool automated) => onProgress(this, new PlaybackProgressEventArgs
+        {
+            Item = new Movie { Id = Guid.NewGuid(), Path = LinkPath },
+            Users = new List<User> { viewer },
+            Session = session,
+            PlaySessionId = play,
+            IsAutomated = automated
+        });
+
+        Progress("one", true);
+        Progress("one", false);
+        Progress("one", false);
+        Progress("two", false);
+        for (var i = 0; i < 100 && handler.Bodies.Count < 2; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        await reporter.StopAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "one", "two" }, handler.Bodies.Select(body => JsonDocument.Parse(body).RootElement.GetProperty("PlaySessionId").GetString()));
+    }
+
     private LinkPlaybackReporter Reporter(ISourceServerClientFactory factory, User? viewer = null)
     {
         _ = viewer;

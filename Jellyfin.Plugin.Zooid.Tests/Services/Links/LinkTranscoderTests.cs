@@ -188,6 +188,41 @@ public sealed class LinkTranscoderTests : IDisposable
         Assert.Equal(asked, _asked.Count);
     }
 
+    /// <summary>
+    /// A segment the source fails once is asked for again, and the play stays with the source.
+    /// True: a moment's trouble does not start a second transcode on this server.
+    /// False: both servers would transcode the rest of the film.
+    /// </summary>
+    /// <param name="dropped">Whether the connection drops, or the source answers with an error.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnswerAsync_SegmentFailsOnce_IsAskedForAgain(bool dropped)
+    {
+        var failed = false;
+        _source = path =>
+        {
+            if (path.Contains("/Playlist?", StringComparison.Ordinal))
+            {
+                return ControllerTestHarness.Json(Playlist);
+            }
+
+            if (failed)
+            {
+                return Bytes("segment");
+            }
+
+            failed = true;
+            return dropped ? throw new HttpRequestException("gone") : new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("no") };
+        };
+
+        await Ask(LinkTranscodes.PlaylistAction, Player);
+
+        Assert.IsType<LinkRelayResult>(await Ask(LinkTranscodes.SegmentAction, Player));
+        Assert.Equal(3, _asked.Count);
+        Assert.False(_health.IsDown("a"));
+    }
+
     private static HttpResponseMessage Bytes(string text)
     {
         var content = new ByteArrayContent(Encoding.UTF8.GetBytes(text));

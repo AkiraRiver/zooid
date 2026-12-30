@@ -30,12 +30,18 @@ public sealed class LinkTranscodes
     /// <summary>Its action that lists a video's segments.</summary>
     public const string PlaylistAction = "GetVariantHlsVideoPlaylist";
 
+    /// <summary>The most players remembered at once.</summary>
+    private const int MaxPlayers = 1000;
+
     /// <summary>Its action that makes and sends one segment.</summary>
     public const string SegmentAction = "GetHlsVideoSegment";
 
     private readonly JellyfinActions _actions;
     private readonly IMediaSourceManager _mediaSources;
     private readonly ITranscodeManager _transcodes;
+
+    /// <summary>The transcode each player of a linking server watches now.</summary>
+    private readonly ExpiringMap<string, string> _playing = new(MaxPlayers, TimeSpan.FromHours(6), comparer: StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkTranscodes"/> class.
@@ -148,6 +154,7 @@ public sealed class LinkTranscodes
         }
 
         var session = SessionFor(peer, report.ViewerId, itemId, report.PlaySessionId);
+        await EndReplacedAsync(peer, report, session).ConfigureAwait(false);
         if (_transcodes.GetTranscodingJob(session) is null)
         {
             return;
@@ -160,6 +167,31 @@ public sealed class LinkTranscodes
         }
 
         _transcodes.PingTranscodingJob(session, report.IsPaused);
+    }
+
+    /// <summary>Ends the transcode a player left for another, as when its viewer picks a new quality, which would run on beside the new one.</summary>
+    private async Task EndReplacedAsync(SourceServer peer, PeerPlaybackReport report, string session)
+    {
+        if (string.IsNullOrEmpty(report.SessionKey))
+        {
+            return;
+        }
+
+        var player = peer.Key + "|" + report.SessionKey;
+        var left = _playing.TryGet(player, out var last) && !string.Equals(last, session, StringComparison.Ordinal) ? last : null;
+        if (report.Event == LinkPlaybackEvent.Stop)
+        {
+            _playing.Remove(player);
+        }
+        else
+        {
+            _playing.Set(player, session);
+        }
+
+        if (left is not null && _transcodes.GetTranscodingJob(left) is not null)
+        {
+            await _transcodes.KillTranscodingJobs(DeviceFor(left), left, _ => true).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The device a transcode runs for, which is no device of this server's own.</summary>

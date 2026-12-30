@@ -114,6 +114,41 @@ public sealed class TableLinkRegistryTests : IDisposable
         Assert.Equal("late", after!.LinkId);
     }
 
+    /// <summary>
+    /// A link just written is seen at once, and the links already read are not read again for it.
+    /// True: a sync of thousands of links costs one read of the table.
+    /// False: each link written would read every other link again, which took a large library minutes of processor time.
+    /// </summary>
+    [Fact]
+    public void Written_IsSeenWithoutReadingTheTableAgain()
+    {
+        var registry = Registry();
+        Assert.Null(registry.Find(_store.Media("Before.strm")));
+        _store.Table.Upsert(LinkTestTable.Row("unread", _store.Media("Unread.strm")));
+
+        registry.Written(LinkTestTable.Row("new", _store.Media("New.strm")));
+
+        Assert.Equal("new", registry.Find(_store.Media("New.strm"))!.LinkId);
+        Assert.Null(registry.Find(_store.Media("Unread.strm")));
+    }
+
+    /// <summary>
+    /// A write to the table is counted, and a read is not.
+    /// True: the links are read again only once something may have changed them.
+    /// False: they would be read every half minute while anyone watches, or never again.
+    /// </summary>
+    [Fact]
+    public void Writes_CountsWritesOnly()
+    {
+        var before = _store.Table.Writes;
+        _store.Table.TryGetLinks();
+        Assert.Equal(before, _store.Table.Writes);
+
+        _store.Table.Upsert(LinkTestTable.Row("one", _store.Media("One.strm")));
+
+        Assert.True(_store.Table.Writes > before);
+    }
+
     private TableLinkRegistry Registry()
         => new(new ServiceCollection().AddSingleton(_store.Table).BuildServiceProvider());
 }

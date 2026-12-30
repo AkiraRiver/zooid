@@ -164,4 +164,27 @@ public sealed class LinkTranscodesTests
         Assert.Equal(expected, made.SingleOrDefault().Name);
         Assert.All(made, call => Assert.Contains(LinkTranscodes.SessionFor(peer, "v", Item, "s"), call.Args));
     }
+
+    /// <summary>
+    /// A player that goes on under a new play session leaves no transcode behind, and another player's is not touched.
+    /// True: picking a new quality ends the old transcode.
+    /// False: both would run, or one viewer's change would stop another's film.
+    /// </summary>
+    [Fact]
+    public async Task ReportAsync_NewPlaySession_EndsTheOneItReplaces()
+    {
+        using var host = new HlsHost();
+        var peer = new SourceServer { Key = "a" };
+        host.Manager.Answer(nameof(ITranscodeManager.GetTranscodingJob), _ => System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(TranscodingJob)));
+        host.Manager.Answer(nameof(ITranscodeManager.KillTranscodingJobs), _ => Task.CompletedTask);
+
+        Task Report(string player, string play) => host.Transcodes.ReportAsync(peer, new PeerPlaybackReport { Event = LinkPlaybackEvent.Progress, ItemId = Item.ToString("N"), ViewerId = "v", SessionKey = player, PlaySessionId = play });
+        await Report("tv", "one");
+        await Report("phone", "other");
+        await Report("tv", "one");
+        await Report("tv", "two");
+
+        var killed = Assert.Single(host.Manager.Calls, c => c.Name == nameof(ITranscodeManager.KillTranscodingJobs));
+        Assert.Contains(LinkTranscodes.SessionFor(peer, "v", Item, "one"), killed.Args);
+    }
 }

@@ -182,6 +182,24 @@ public sealed class IncrementalRefreshTests : IDisposable
         Assert.Contains(1L, manager.Deleted);
     }
 
+    [Fact]
+    public async Task IncrementalRun_KnowsWhatAHigherServersRowsHold()
+    {
+        var (task, manager) = Task("high", "low");
+        foreach (var key in new[] { "high", "low" })
+        {
+            _watermarks.Set(task.Key, key, new ScanWatermark(task.ScopeFor(key), DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(-2)));
+        }
+
+        manager.All = new List<TestRecord> { Row(1, "high|film", "high", "film"), Row(2, "low|other", "low", "other") };
+        task.PerServer = new Dictionary<string, IList<string>> { ["high"] = new List<string>(), ["low"] = new List<string>() };
+
+        await task.ExecuteAsync(new Progress<double>(), CancellationToken.None);
+
+        Assert.Empty(task.Held["high"]);
+        Assert.Equal(new[] { "film" }, task.Held["low"]);
+    }
+
     private (IncrementalTask Task, FakeManager Manager) Task(params string[] serverKeys)
     {
         var manager = new FakeManager();
@@ -233,6 +251,8 @@ public sealed class IncrementalRefreshTests : IDisposable
 
         public Dictionary<string, IList<string>>? PerServer { get; set; }
 
+        public Dictionary<string, HashSet<string>> Held { get; } = new();
+
         public string? FailBuildOf { get; set; }
 
         public DateTime? LastChangedSince { get; private set; }
@@ -282,6 +302,7 @@ public sealed class IncrementalRefreshTests : IDisposable
         protected override Task<IList<(string Server, string Item)>> GetListAsync(ScanSource source, IProgress<double> progress, CancellationToken cancellationToken)
         {
             LastChangedSince = ChangedSince(source);
+            Held[source.Key] = HeldByHigherServers(source);
             var items = PerServer is not null && PerServer.TryGetValue(source.Key, out var perServer) ? perServer : Offered;
             return System.Threading.Tasks.Task.FromResult<IList<(string Server, string Item)>>(items.Select(i => (source.Key, i)).ToList());
         }

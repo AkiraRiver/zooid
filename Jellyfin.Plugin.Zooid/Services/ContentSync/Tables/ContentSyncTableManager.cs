@@ -275,15 +275,31 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
         fallback: new List<SyncItem>());
 
     /// <summary>
-    /// Returns every link row with a local path, or null when the table cannot be read, so a failed read is never taken for no links.
+    /// Returns what names each link with a local path, or null when the table cannot be read, so a failed read is never taken for no links.
+    /// It reads only those columns, since a play and a sync both ask for every link at once.
     /// </summary>
-    /// <returns>The link rows, or null.</returns>
+    /// <returns>A row for each link that holds its ids, paths, size, and server, or null.</returns>
     public IList<SyncItem>? TryGetLinks() => ExecuteRead<IList<SyncItem>?>(
         conn =>
         {
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT * FROM SyncItems WHERE StorageMode IN (1, 2) AND LocalPath IS NOT NULL";
-            return ReadAll(cmd);
+            cmd.CommandText = "SELECT SourceItemId, SourcePath, SourceSize, LocalPath, ServerKey, StorageMode FROM SyncItems WHERE StorageMode IN (1, 2) AND LocalPath IS NOT NULL";
+            using var reader = cmd.ExecuteReader();
+            var links = new List<SyncItem>();
+            while (reader.Read())
+            {
+                links.Add(new SyncItem
+                {
+                    SourceItemId = reader.GetString(0),
+                    SourcePath = reader.GetString(1),
+                    SourceSize = reader.GetInt64(2),
+                    LocalPath = reader.GetString(3),
+                    ServerKey = reader.IsDBNull(4) ? null : reader.GetString(4),
+                    StorageMode = (StorageMode)reader.GetInt32(5)
+                });
+            }
+
+            return links;
         },
         fallback: null);
 

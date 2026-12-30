@@ -113,6 +113,12 @@ public class LinkController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        // Other plugins hold a whole answer at the old address in memory, so ffmpeg is sent to the one they leave alone.
+        if (Request.Path.StartsWithSegments("/" + LinkFiles.OtherRoute, StringComparison.OrdinalIgnoreCase))
+        {
+            return new RedirectResult($"{Request.PathBase}/{LinkFiles.Route}/{Uri.EscapeDataString(linkId)}?k={Uri.EscapeDataString(key!)}", permanent: false, preserveMethod: true);
+        }
+
         var link = new LinkEntry(row.LocalPath ?? string.Empty, LinkPaths.CopiedPathOf(row) ?? string.Empty, row.SourceItemId, row.ServerKey, row.SourceSize);
         var status = await _streamer.StreamAsync(HttpContext, link, grant, row.SourcePath).ConfigureAwait(false);
         return status == LinkStreamer.Written ? new EmptyResult() : StatusCode(status);

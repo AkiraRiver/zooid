@@ -48,6 +48,9 @@ public sealed class LinkPlaybackReporter : BackgroundService
     /// <summary>The last progress sent per viewer and link, and whether it was paused.</summary>
     private readonly ConcurrentDictionary<string, (DateTime At, bool Paused)> _lastProgress = new(StringComparer.Ordinal);
 
+    /// <summary>The play session last reported for each viewer.</summary>
+    private readonly ConcurrentDictionary<string, string> _playSessions = new(StringComparer.Ordinal);
+
     /// <summary>The link each session last reported, so a stop that names no item still reaches the source.</summary>
     private readonly ConcurrentDictionary<string, LinkEntry> _playing = new(StringComparer.Ordinal);
 
@@ -224,7 +227,16 @@ public sealed class LinkPlaybackReporter : BackgroundService
 
     private void OnStart(object? sender, PlaybackProgressEventArgs e) => Enqueue(e, LinkPlaybackEvent.Start);
 
-    private void OnProgress(object? sender, PlaybackProgressEventArgs e) => Enqueue(e, LinkPlaybackEvent.Progress);
+    private void OnProgress(object? sender, PlaybackProgressEventArgs e)
+    {
+        // Jellyfin repeats a silent player's last report each second, which would keep the source transcoding for an app that was closed.
+        if (e.IsAutomated && e.Session?.PlayState?.PlayMethod == PlayMethod.Transcode)
+        {
+            return;
+        }
+
+        Enqueue(e, LinkPlaybackEvent.Progress);
+    }
 
     private void OnStopped(object? sender, PlaybackStopEventArgs e) => Enqueue(e, LinkPlaybackEvent.Stop);
 
@@ -256,7 +268,9 @@ public sealed class LinkPlaybackReporter : BackgroundService
             if (kind == LinkPlaybackEvent.Progress)
             {
                 var now = DateTime.UtcNow;
-                if (!ProgressDue(_lastProgress.TryGetValue(viewer, out var last) ? last : null, e.IsPaused, now))
+                // A change of quality starts a new play session, and the source ends the old one's transcode when it hears of it.
+                var moved = !string.IsNullOrEmpty(e.PlaySessionId) && !(_playSessions.TryGetValue(viewer, out var known) && string.Equals(known, e.PlaySessionId, StringComparison.Ordinal));
+                if (!moved && !ProgressDue(_lastProgress.TryGetValue(viewer, out var last) ? last : null, e.IsPaused, now))
                 {
                     return;
                 }
@@ -270,6 +284,12 @@ public sealed class LinkPlaybackReporter : BackgroundService
             else
             {
                 _lastProgress.TryRemove(viewer, out _);
+                _playSessions.TryRemove(viewer, out _);
+            }
+
+            if (kind != LinkPlaybackEvent.Stop && !string.IsNullOrEmpty(e.PlaySessionId))
+            {
+                _playSessions[viewer] = e.PlaySessionId;
             }
 
             var userId = e.Users?.FirstOrDefault()?.Id;

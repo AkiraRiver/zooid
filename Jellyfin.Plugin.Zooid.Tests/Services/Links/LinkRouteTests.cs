@@ -21,6 +21,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -254,6 +255,37 @@ public sealed class LinkRouteTests : IDisposable
 
         Assert.Null(link.Path);
         Assert.Equal("/m/Other.mkv", plain.Path);
+    }
+
+    /// <summary>
+    /// Trickplay is looked up for a title's own page, and for a page of titles only when its app asked for it.
+    /// True: browsing a library costs no query for each title.
+    /// False: every page of a library would run a query for each link on it, or seek previews would be missing.
+    /// </summary>
+    /// <param name="page">Whether the response is a page of titles.</param>
+    /// <param name="fields">The fields the app asked for.</param>
+    /// <param name="looked">Whether trickplay is looked up.</param>
+    [Theory]
+    [InlineData(false, "", true)]
+    [InlineData(true, "", false)]
+    [InlineData(true, "?fields=MediaSources", false)]
+    [InlineData(true, "?fields=MediaSources,Trickplay", true)]
+    [InlineData(true, "?Fields=Overview&Fields=trickplay", true)]
+    public async Task Filter_Trickplay_IsLookedUpOnlyWhenWanted(bool page, string fields, bool looked)
+    {
+        var (library, _) = InterfaceStub.Create<ILibraryManager>();
+        var (trickplay, stub) = InterfaceStub.Create<MediaBrowser.Controller.Trickplay.ITrickplayManager>();
+        stub.Answer("GetTrickplayResolutions", _ => Task.FromResult(new Dictionary<int, Jellyfin.Database.Implementations.Entities.TrickplayInfo>()));
+        var filter = new LinkPlaybackFilter(library, new NoLinks(), new LinkGrants(), new Access(null), NullLogger<LinkPlaybackFilter>.Instance, services: new ServiceCollection().AddSingleton(trickplay).BuildServiceProvider());
+        var item = new BaseItemDto { MediaSources = new[] { new MediaSourceInfo { Id = Guid.NewGuid().ToString("N"), Path = LinkUrl } } };
+        object value = page ? new MediaBrowser.Model.Querying.QueryResult<BaseItemDto>(new[] { item }) : item;
+        var action = Action("Items");
+        action.HttpContext.Request.QueryString = new QueryString(fields);
+
+        await filter.OnResultExecutionAsync(new ResultExecutingContext(action, new List<IFilterMetadata>(), new ObjectResult(value), controller: new object()), () => Task.FromResult<ResultExecutedContext>(null!));
+
+        Assert.Equal(looked ? 1 : 0, stub.Calls.Count(c => c.Name == "GetTrickplayResolutions"));
+        Assert.Null(item.MediaSources[0].Path);
     }
 
     /// <summary>

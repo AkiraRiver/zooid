@@ -27,6 +27,7 @@ public class SyncDatabase : IDisposable
     private readonly object _writeLock = new();
     private readonly ConcurrentBag<(SqliteConnection Connection, int Generation)> _idleReaders = new();
     private readonly System.Threading.SemaphoreSlim _readerSlots = new(MaxReadConnections, MaxReadConnections);
+    private readonly ConcurrentDictionary<string, long> _writes = new(StringComparer.Ordinal);
     private SqliteConnection? _connection;
     private volatile bool _disposed;
 
@@ -74,6 +75,15 @@ public class SyncDatabase : IDisposable
     /// Gets the lock every sync table takes to serialize writes on the write connection.
     /// </summary>
     internal object WriteLock => _writeLock;
+
+    /// <summary>Counts a write to a table.</summary>
+    /// <param name="table">The table's name.</param>
+    internal void CountWrite(string table) => _writes.AddOrUpdate(table, 1, static (_, count) => count + 1);
+
+    /// <summary>How many times a table was written since the server started.</summary>
+    /// <param name="table">The table's name.</param>
+    /// <returns>The count.</returns>
+    internal long WritesTo(string table) => _writes.TryGetValue(table, out var count) ? count : 0;
 
     /// <summary>
     /// Runs a read on a read connection of its own, so it does not wait for the write lock. A read made while

@@ -306,7 +306,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     source.Path = null;
                 }
 
-                foreach (var item in linked)
+                // Each link's images are a query of their own, so a page of titles looks them up only when its app asked for them.
+                foreach (var item in value is BaseItemDto || AsksForTrickplay(context) ? linked : new List<BaseItemDto>())
                 {
                     await ListTrickplayAsync(item).ConfigureAwait(false);
                 }
@@ -319,6 +320,10 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
         await next().ConfigureAwait(false);
     }
+
+    /// <summary>Whether a request names trickplay among the fields it wants.</summary>
+    private static bool AsksForTrickplay(FilterContext context)
+        => context.HttpContext.Request.Query["fields"].Any(field => field?.Contains("Trickplay", StringComparison.OrdinalIgnoreCase) == true);
 
     /// <summary>The items a response carries.</summary>
     private static IEnumerable<BaseItemDto> Items(object value)
