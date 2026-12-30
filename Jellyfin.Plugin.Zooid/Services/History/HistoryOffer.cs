@@ -87,7 +87,7 @@ public sealed class HistoryOffer
 
         var may = _catalog.ReadRule(server);
         // The newest change is read first, so one that lands during the read is read again rather than missed.
-        var page = new HistoryPage { LastChange = _store.LastChange() };
+        var page = new HistoryPage { LastChange = _store.LastChange(), TakesChanges = server.Pulls };
         if (query.Paths is { } paths)
         {
             page.Items = paths.Take(HistoryQuery.MaxItems).Select(p => _localItems.FindByPath(p, false)).OfType<BaseItem>()
@@ -113,7 +113,7 @@ public sealed class HistoryOffer
     }
 
     /// <summary>
-    /// Writes the states a connection proposes for an offered user. Each is written only while the file still holds the state the connection read.
+    /// Writes the states a connection proposes for an offered user. Each is written only while the file still holds the state the connection read, and none while this server does not pull from the connection.
     /// </summary>
     /// <param name="server">The connection's entry.</param>
     /// <param name="proposals">The proposed states.</param>
@@ -136,6 +136,11 @@ public sealed class HistoryOffer
         var result = new HistoryResult { ItemId = proposal.ItemId ?? string.Empty };
         if (proposal.Expected is null || proposal.Proposed is not { PlayCount: >= 0, PositionTicks: >= 0 } proposed
             || !Guid.TryParse(proposal.ItemId, out var id) || _library.GetItemById(id) is not { IsFolder: false } item || !may(item))
+        {
+            return result;
+        }
+
+        if (!server.Pulls)
         {
             return result;
         }

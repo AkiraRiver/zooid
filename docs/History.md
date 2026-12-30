@@ -12,7 +12,7 @@ Each server's admin decides about their own users only.
 
 ![History settings](screenshots/settings/History.png)
 
-Only one side needs to match. History then goes both ways. When both sides offer and match the same pair, the result is the same.
+Only one side needs to match. Which way history then travels follows the connection's [Direction](#direction). When both sides offer and match the same pair, the result is the same.
 
 ![History users on a connection](screenshots/settings/History%20Users.png)
 
@@ -30,22 +30,38 @@ Only one side needs to match. History then goes both ways. When both sides offer
 
 A file is matched by its path through the connection's [library mappings](Connections.md#library-mappings). The matching server needs a mapping for the library, and the offering server needs to offer it. A file in any other library is never read, named, or changed.
 
-A connection's **Direction** does not matter here, and neither do its **Sync types**. The connection only needs to be **Enabled**.
+A connection's **Sync types** do not matter here. The connection needs to be **Enabled** on both servers.
+
+## Direction
+
+History follows the **Direction** each server set for the other, as content does. A server takes history only from a connection it set to **Pull** or **Sync**, and sends its own only to one it set to **Push** or **Sync**.
+
+| Server that matched the user | Server that offers the user | History travels |
+| :--- | :--- | :--- |
+| **Sync** | **Sync** or **Pull** | Both ways |
+| **Sync** | **Push** | To the server that matched |
+| **Pull** | Any | To the server that matched |
+| **Push** | **Sync** or **Pull** | To the server that offers |
+| **Push** | **Push** | Nowhere. The **History** tool says why |
+
+* **One way.** The server that takes history keeps a newer change its own user made, and takes the next one that is newer. Nothing its user does is sent.
+* **Offering is enough to be read.** A server that offers a user can be read on the other's schedule even while its own side is **Pull**. Its changes then arrive with the schedule rather than live.
+* **Changing the Direction.** The next sync compares everything again, so history from before the change is carried too.
 
 ## Which Change Wins
 
-Both servers remember the state they last agreed on for each file.
+The server that matched the user remembers the state the two last agreed on for each file.
 
 * **One side changed.** That change is carried over, so marking a film unwatched carries over too.
-* **Both sides changed.** The newest change wins. When both mark the file watched, the higher play count is kept.
+* **Both sides changed.** The newest change wins. When both mark the file watched and history travels both ways, the higher play count is kept.
 * **The first sync.** The newest play wins, and a file one side never touched takes the other side's state.
-* **A file added again.** Jellyfin forgets a file's history when the file leaves the library. A file that comes back gets its history from the other server, and never clears it there.
+* **A file added again.** Jellyfin forgets a file's history when the file leaves the library. A file that comes back gets its history from the other server where history travels to it, and never clears it there.
 
 The newest change is judged by each server's clock, corrected by the difference the two measure when they talk.
 
 ## When It Runs
 
-A change syncs within seconds of a play that stops, or of a mark made by hand. A play in progress sends nothing until it stops. When the other server cannot be reached, the change waits and is tried again every 5 minutes.
+A change syncs within seconds of a play that stops, or of a mark made by hand, from a server that is set to **Push** or **Sync** to one that is set to **Pull** or **Sync**. A play in progress sends nothing until it stops. When the other server cannot be reached, the change waits and is tried again every 5 minutes.
 
 **Sync history** compares everything every 6 hours. It is listed under **Dashboard > Scheduled Tasks** while history sync is on.
 
@@ -53,7 +69,7 @@ A change syncs within seconds of a play that stops, or of a mark made by hand. A
 
 ![The History tool](screenshots/History.png)
 
-The **History** tool shows while history sync is on. Its cards count the synced files, the watched ones, the ones in progress, and the matches that failed. A match that failed says why under the cards. The table lists each synced file with its user, connection, and state, and can be searched by title or filtered by user. **Sync** compares everything right away.
+The **History** tool shows while history sync is on. Its cards count the synced files, the watched ones, the ones in progress, and the matches that failed. A match that failed says why under the cards. The table lists each synced file with its user, connection, and the state both servers last held, and can be searched by title or filtered by user. **Sync** compares everything right away.
 
 ## Managers
 

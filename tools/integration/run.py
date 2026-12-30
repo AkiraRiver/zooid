@@ -4215,6 +4215,55 @@ def scenario_content_version_rule(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
 
 
+def history_films(creds, local, a):
+    """Turns history sync on for local and source-a, and returns two films both hold, each as its ID on source-a and here."""
+    configure_local(creds, local, ["source-a"], EnableHistorySync=True)
+    configure_server(creds, a, "source-a", [], EnableHistorySync=True)
+    run_task(local, "ZooidUpdateTables")
+    run_task(local, "ZooidDownloadContent")
+    wait_scans_idle(local)
+    theirs, mine = ({i["Path"]: i["Id"] for i in api.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"]} for api in (a, local))
+    shared = sorted(set(theirs) & set(mine))
+    assert len(shared) >= 2, f"history needs two films on both servers, found {len(shared)}"
+    return [(theirs[p], mine[p]) for p in shared[:2]]
+
+
+def scenario_history_direction(creds, apis, here, there, arrives_here, arrives_there):
+    """History travels only from a server that pushes to one that pulls, live and by the task, and all of it once both sides are Sync."""
+    local, a = apis["local"], apis["source-a"]
+    made = []
+    try:
+        (one_a, one_l), (two_a, two_l) = history_films(creds, local, a)
+        for api, name in ((a, "alice"), (local, "bob")):
+            made.append((api, api.post("/Users/New", {"Name": f"{name}-{uuid.uuid4().hex[:6]}", "Password": uuid.uuid4().hex}, expect=200)[1]["Id"]))
+        alice, bob = made[0][1], made[1][1]
+        set_entry(a, "local", Mode=there, HistoryUserIds=[alice])
+        set_entry(local, "source-a", Mode=here, HistoryMatches=[{"SourceUserId": alice, "SourceUserName": "alice", "LocalUserId": bob}])
+        run_task(local, "ZooidHistory")
+
+        a.post(f"/UserItems/{one_a}/UserData?userId={alice}", {"Played": True, "PlayCount": 2}, expect=200)
+        local.post(f"/UserItems/{two_l}/UserData?userId={bob}", {"Played": True, "PlayCount": 3}, expect=200)
+        if arrives_here:
+            wait_until(lambda: user_data(local, bob, one_l)["Played"], 60, "a film watched there is watched here within a minute")
+        if arrives_there:
+            wait_until(lambda: user_data(a, alice, two_a)["Played"], 60, "a film watched here is watched there within a minute")
+        run_task(local, "ZooidHistory")
+        if not arrives_here:
+            expect(not user_data(local, bob, one_l)["Played"], "nothing watched there reaches this server, live or by the task")
+        if not arrives_there:
+            expect(not user_data(a, alice, two_a)["Played"], "nothing watched here reaches that server, live or by the task")
+
+        set_entry(a, "local", Mode="Sync")
+        set_entry(local, "source-a", Mode="Sync")
+        wait_until(lambda: user_data(local, bob, one_l)["Played"] and user_data(a, alice, two_a)["Played"], 60,
+                   "setting both sides to Sync carries what came before within a minute")
+    finally:
+        for api, user_id in made:
+            api.call("DELETE", f"/Users/{user_id}")
+        reset_connections(creds, a, "source-a")
+        configure_local(creds, local, ["source-a", "source-b"])
+
+
 def scenario_history(creds, apis):
     """A user source-a offers and local matches keeps one history on both servers, live and by the task, while every other user stays private and untouched."""
     local, a = apis["local"], apis["source-a"]
@@ -4244,16 +4293,9 @@ def scenario_history(creds, apis):
 
     tag = uuid.uuid4().hex[:6]
     try:
-        configure_local(creds, local, ["source-a"], EnableHistorySync=True)
-        configure_server(creds, a, "source-a", [], EnableHistorySync=True)
-        run_task(local, "ZooidUpdateTables")
-        run_task(local, "ZooidDownloadContent")
-        wait_scans_idle(local)
-        theirs = {i["Path"]: i for i in a.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"]}
-        mine = {i["Path"]: i for i in local.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"]}
-        shared = sorted(set(theirs) & set(mine))
-        assert len(shared) >= 2, f"history needs two films on both servers, found {len(shared)}"
-        (one_a, one_l), (two_a, two_l) = ((theirs[p]["Id"], mine[p]["Id"]) for p in shared[:2])
+        (one_a, one_l), (two_a, two_l) = history_films(creds, local, a)
+        set_entry(local, "source-a", Mode="Sync")
+        set_entry(a, "local", Mode="Sync")
         alice, private = user(a, "alice"), user(a, "private")
         bob, other = user(local, "bob"), user(local, "other")
         peer = creds["servers"]["source-a"]["zooidId"]
@@ -4311,6 +4353,8 @@ def scenario_history(creds, apis):
 
 SCENARIOS = [
     ("history: an offered and matched user syncs, and nobody else", scenario_history),
+    ("history: a Pull connection takes and sends nothing", lambda c, a: scenario_history_direction(c, a, "Pull", "Push", True, False)),
+    ("history: a Push connection sends and takes nothing", lambda c, a: scenario_history_direction(c, a, "Push", "Pull", False, True)),
     ("content priority across two sources, movies and a show", scenario_content_priority),
     ("content: ranking another server first keeps the held copy", scenario_reorder_keeps_held),
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),

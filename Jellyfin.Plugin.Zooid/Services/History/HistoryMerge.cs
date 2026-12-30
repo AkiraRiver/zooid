@@ -26,7 +26,40 @@ public static class HistoryMerge
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
-        return Plays(agreed, agreedAt, a, aAt, b, bAt) with { Favorite = Favorite(agreed?.Favorite, a.Favorite, b.Favorite) };
+        var winner = Winner(agreed, agreedAt, a, aAt, b, bAt);
+        // Two watched states that both changed keep the higher count, so no play is lost.
+        var bothChanged = a.Played && b.Played && (agreed is null || (!SamePlays(a, agreed) && !SamePlays(b, agreed)));
+        return winner with { PlayCount = bothChanged ? Math.Max(a.PlayCount, b.PlayCount) : winner.PlayCount, Favorite = Favorite(agreed?.Favorite, a.Favorite, b.Favorite) };
+    }
+
+    /// <summary>
+    /// Decides what one server should hold when changes only travel to it. It takes the other server's state under the rules of <see cref="Merge"/>, and keeps its own where that one wins.
+    /// </summary>
+    /// <param name="agreed">The state both held after the last sync, or null for the first one.</param>
+    /// <param name="agreedAt">When the two last agreed, or null for the first sync.</param>
+    /// <param name="from">The state changes come from.</param>
+    /// <param name="fromAt">When that state changed, or null when that was not seen.</param>
+    /// <param name="to">The state on the server that takes them.</param>
+    /// <param name="toAt">When that one changed, or null.</param>
+    /// <returns>The state the taking server should hold.</returns>
+    public static HistoryState Follow(HistoryState? agreed, DateTime? agreedAt, HistoryState from, DateTime? fromAt, HistoryState to, DateTime? toAt)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        return Winner(agreed, agreedAt, from, fromAt, to, toAt) with { Favorite = Favorite(agreed?.Favorite, from.Favorite, to.Favorite) };
+    }
+
+    /// <summary>
+    /// Compares two states and leaves favorites out, with dates to the second.
+    /// </summary>
+    /// <param name="a">One state.</param>
+    /// <param name="b">The other state.</param>
+    /// <returns><c>true</c> when the plays match.</returns>
+    public static bool SamePlays(HistoryState a, HistoryState b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return a.Played == b.Played && a.PlayCount == b.PlayCount && a.PositionTicks == b.PositionTicks && Seconds(a.LastPlayed) == Seconds(b.LastPlayed);
     }
 
     /// <summary>
@@ -53,7 +86,7 @@ public static class HistoryMerge
         return SamePlays(state, HistoryState.Untouched) && state.Favorite != true;
     }
 
-    private static HistoryState Plays(HistoryState? agreed, DateTime? agreedAt, HistoryState a, DateTime? aAt, HistoryState b, DateTime? bAt)
+    private static HistoryState Winner(HistoryState? agreed, DateTime? agreedAt, HistoryState a, DateTime? aAt, HistoryState b, DateTime? bAt)
     {
         if (SamePlays(a, b))
         {
@@ -80,8 +113,7 @@ public static class HistoryMerge
             return a;
         }
 
-        var winner = Newer(a, aAt, b, bAt) ? a : b;
-        return a.Played && b.Played ? winner with { PlayCount = Math.Max(a.PlayCount, b.PlayCount) } : winner;
+        return Newer(a, aAt, b, bAt) ? a : b;
     }
 
     private static bool IsBlank(HistoryState state, DateTime? changedAt, DateTime? agreedAt)
@@ -105,9 +137,6 @@ public static class HistoryMerge
 
         return a == b || agreed is null ? a.Value || b.Value : !agreed.Value;
     }
-
-    private static bool SamePlays(HistoryState a, HistoryState b)
-        => a.Played == b.Played && a.PlayCount == b.PlayCount && a.PositionTicks == b.PositionTicks && Seconds(a.LastPlayed) == Seconds(b.LastPlayed);
 
     private static long Seconds(DateTime? time) => (time?.Ticks ?? 0) / TimeSpan.TicksPerSecond;
 }

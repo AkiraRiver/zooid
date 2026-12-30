@@ -23,7 +23,7 @@ artifacts:
 - "Std.UriTemplate.dll"
 changelog:
   added:
-  - "History sync. Each server's admin offers the users they choose, and the other admin matches each with a user there. Watched marks, resume positions, play counts and dates then go both ways, and neither server sees anyone else. Favorites are a separate switch"
+  - "History sync. Each server's admin offers the users they choose, and the other admin matches each with a user there. Watched marks, resume positions, play counts and dates then follow the connection's Direction, and neither server sees anyone else. Favorites are a separate switch"
   - "Songs in a library kept as links are linked, and stream like films and episodes"
   changed:
   - "Every connected server needs 12.4.6.0. A server on 12.4.5.1 or older cannot sync, stream links or join until it is updated, so update them together. Connections, settings and files stay as they are"

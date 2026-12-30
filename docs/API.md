@@ -898,7 +898,7 @@ Every user of this server counts. An item is answered only when it is a file in 
 
 ## History Routes
 
-A connection syncs the history of offered users through these routes. They are signed, and answer only an accepted connection that is on. A user is answered for only while history sync is on here and the user is offered to that connection. Every read and write is held to files in the libraries offered to it. The answers are signed. See [History](History.md).
+A connection syncs the history of offered users through these routes. They are signed, and answer only an accepted connection that is on. A user is answered for only while history sync is on here and the user is offered to that connection. Every read and write is held to files in the libraries offered to it, and nothing is written while this server does not pull from that connection. The answers are signed. See [History](History.md).
 
 ### GET /zooid/peer/history/users
 
@@ -915,7 +915,7 @@ Lists the users offered to the caller, by name. The connection editor calls it. 
 
 ### POST /zooid/peer/history/items
 
-Reads one page of an offered user's history. With `Paths` it answers those files. With `Since` it answers what changed after that number. With neither it answers every file, from `StartIndex`.
+Reads one page of an offered user's history. With `Paths` it answers those files. With `Since` it answers what changed after that number. With neither it answers every file, from `StartIndex`. An empty `Paths` answers no files, which tells whether the user is offered and `TakesChanges`.
 
 ```json
 { "UserId": "5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e", "Paths": null, "Since": 118, "StartIndex": 0 }
@@ -933,11 +933,12 @@ Reads one page of an offered user's history. With `Paths` it answers those files
   ],
   "LastChange": 121,
   "NextStartIndex": null,
-  "More": false
+  "More": false,
+  "TakesChanges": true
 }
 ```
 
-A page holds at most 500 files. `LastChange` is the number to send as `Since` next time. `More` says that further changes follow, and `NextStartIndex` is where the next page of a full read starts. `ChangedAt` is null when no change was seen. `Favorite` is null while this server does not sync favorites.
+A page holds at most 500 files. `LastChange` is the number to send as `Since` next time. `More` says that further changes follow, and `NextStartIndex` is where the next page of a full read starts. `ChangedAt` is null when no change was seen. `Favorite` is null while this server does not sync favorites. `TakesChanges` says whether this server set the caller to Pull or Sync, and so takes what it sends to the apply route.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -948,7 +949,7 @@ A page holds at most 500 files. `LastChange` is the number to send as `Since` ne
 
 ### POST /zooid/peer/history/apply
 
-Writes states for an offered user. Each is written only while the file still holds the `Expected` state, so a play that lands in between is never lost. `Current` is what the file holds afterwards, and is null for a file the caller may not reach.
+Writes states for an offered user. Each is written only while the file still holds the `Expected` state, so a play that lands in between is never lost. `Current` is what the file holds when it holds another state, and is null otherwise. A file the caller may not reach, and every file while this server does not pull from the caller, answers `Applied` false with no `Current`.
 
 ```json
 {
@@ -965,7 +966,7 @@ Writes states for an offered user. Each is written only while the file still hol
 ```
 
 ```json
-[ { "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "Applied": true, "Current": { "ItemId": "…", "Path": "…", "State": { }, "ChangedAt": "…" } } ]
+[ { "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "Applied": true, "Current": null } ]
 ```
 
 | Status | Meaning |
@@ -977,7 +978,7 @@ Writes states for an offered user. Each is written only while the file still hol
 
 ### POST /zooid/peer/history/changed
 
-Tells this server that something changed for a user the caller offers. It takes no body and names nobody. This server then reads the changes of its matches on that connection.
+Tells this server that something changed for a user the caller offers. It takes no body and names nobody. This server then reads the changes of its matches on that connection, and does nothing when it does not pull from it.
 
 | Status | Meaning |
 | :--- | :--- |
