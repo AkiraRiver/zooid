@@ -112,7 +112,7 @@ The answer names the request's nonce, so it fits one request only. The caller re
 
 A refusal from the checks answers unsigned, except the clock answer. A route that fails with an error answers `500` unsigned, since the error is written after the signing step.
 
-Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/stream/{itemid}`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/content/file/{itemid}`, `GET /zooid/content/companion/{itemid}/{streamindex}`, and `GET /zooid/metadata/images/{itemid}/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/content/pieces/{itemid}` instead.
+Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/stream/{itemid}`, `GET /zooid/peer/videos/{itemid}/segments/{segmentid}.{container}`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/content/file/{itemid}`, `GET /zooid/content/companion/{itemid}/{streamindex}`, and `GET /zooid/metadata/images/{itemid}/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/content/pieces/{itemid}` instead.
 
 ### Protocol
 
@@ -614,6 +614,7 @@ Answers whether a viewer on the linking server may stream one of this server's f
   "StreamLimit": 4,
   "DownloadAllowed": false,
   "Compatibility": false,
+  "Transcoding": false,
   "ReaderRating": "Medium"
 }
 ```
@@ -621,12 +622,44 @@ Answers whether a viewer on the linking server may stream one of this server's f
 * `StreamLimit` is `0` when the connection has no limit.
 * `DownloadAllowed` is `true` only when a download was asked for and passed the check.
 * `Compatibility` is `true` when the stream is allowed and the connection's **Compatibility mode** is **Enabled**, so the caller may stream for its clients that send no token.
+* `Transcoding` is `true` when the stream is allowed, the connection's **Transcode for links** is on, and its **Plays as** user may transcode video.
 * `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The verdict. A refusal comes back with `Allowed` as `false` and the reason |
 | `400` | The body has neither a valid `ItemId` nor a `Path`, or `Path` is over 4096 characters |
+
+### GET /zooid/peer/videos/{itemid}/playlist?viewerid={id}&session={id}
+
+Lists the segments of a transcode of one of this server's files, for a linking server's player. It needs **Transcode for links** on the connection, and passes the same checks as the stream. The answer is signed.
+
+* `viewerId` is the opaque ID the linking server gives its viewer.
+* `session` is the play session on the linking server.
+* The rest of the query shapes the transcode, with the names Jellyfin's HLS routes use, such as `VideoCodec`, `MaxWidth`, and `h264-level`. Any other name is ignored, tokens and item IDs included.
+
+```json
+{
+  "Playlist": "#EXTM3U\n…\nhls1/main/0.ts?runtimeTicks=0&actualSegmentLengthTicks=30000000\n…"
+}
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The playlist |
+| `403` | The transcode is refused. The body holds the reason |
+| `501` | This server could not transcode the file as asked |
+
+### GET /zooid/peer/videos/{itemid}/segments/{segmentid}.{container}?viewerid={id}&session={id}
+
+Transcodes and sends one segment, with the query of the playlist and the segment's own `runtimeTicks` and `actualSegmentLengthTicks`. `segmentId` is `-1` for the header an MP4 playlist starts with, and `container` is `ts` or `mp4`. It counts as the viewer's stream and is held to the connection's speed limits. The answer is not signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The segment |
+| `403` | The transcode is refused. The body holds the reason |
+| `404` | The segment or container is not one Jellyfin makes |
+| `501` | This server could not transcode the file as asked |
 
 ### POST /zooid/peer/playback
 
@@ -1090,7 +1123,11 @@ Takes a connection's word on whether it names this server as its manager. The co
 
 Every link this server writes holds a URL to this route on this server's own loopback address. Jellyfin reads it when a link plays, and the route streams the file from its source. It is anonymous, since Jellyfin's own callers send no token.
 
-### GET /zooid/link/{linkid}?k={secret}
+### GET /zooid/videos/{linkid}?k={secret}
+
+The route also answers at the address below, for a link that **Sync content** has not written again.
+
+#### GET /zooid/link/{linkid}?k={secret}
 
 Streams the file a link stands in for, from the source that holds it, for the user who asked to play it. `HEAD` answers the same way without the body. `linkId` is the item's ID on the source, and `k` is the secret this server derives for that link from its own key.
 

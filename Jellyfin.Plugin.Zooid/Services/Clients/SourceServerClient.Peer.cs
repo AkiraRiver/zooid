@@ -241,6 +241,49 @@ public partial class SourceServerClient
     }
 
     /// <summary>
+    /// Reads the playlist of a transcode the peer runs of one of its files, for a link here.
+    /// </summary>
+    /// <param name="sourceItemId">The peer's id of the item.</param>
+    /// <param name="viewerId">The opaque ID the viewer has on that connection.</param>
+    /// <param name="playSessionId">The play session here.</param>
+    /// <param name="values">What shapes the transcode, from <see cref="Links.LinkTranscodeQuery"/>.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The peer's status, with its playlist when it gives one and its answer's text when it does not.</returns>
+    public async Task<(int Status, string? Playlist, string? Body)> GetTranscodePlaylistAsync(string sourceItemId, string viewerId, string playSessionId, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken = default)
+    {
+        var path = TranscodePath(sourceItemId, "Playlist", viewerId, playSessionId, values);
+        var (status, parsed, body) = await PeerRequestAsync<PeerTranscodePlaylist>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
+        return (status, status == 200 ? parsed?.Playlist : null, body);
+    }
+
+    /// <summary>
+    /// Opens one segment of a transcode the peer runs of one of its files, which the caller owns and disposes.
+    /// </summary>
+    /// <param name="sourceItemId">The peer's id of the item.</param>
+    /// <param name="segment">The segment's file name, such as 3.ts.</param>
+    /// <param name="viewerId">The opaque ID the viewer has on that connection.</param>
+    /// <param name="playSessionId">The play session here.</param>
+    /// <param name="values">What shapes the transcode, from <see cref="Links.LinkTranscodeQuery"/>.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The peer's answer.</returns>
+    public Task<HttpResponseMessage> OpenTranscodeSegmentAsync(string sourceItemId, string segment, string viewerId, string playSessionId, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        return SendPeerStreamAsync(TranscodePath(sourceItemId, "Segments/" + Uri.EscapeDataString(segment), viewerId, playSessionId, values), null, false, cancellationToken);
+    }
+
+    /// <summary>The path of one of the peer's transcode routes, with the viewer, the play session, and what shapes the transcode.</summary>
+    private static string TranscodePath(string sourceItemId, string route, string viewerId, string playSessionId, IReadOnlyDictionary<string, string> values)
+    {
+        ArgumentNullException.ThrowIfNull(sourceItemId);
+        ArgumentNullException.ThrowIfNull(viewerId);
+        ArgumentNullException.ThrowIfNull(playSessionId);
+        ArgumentNullException.ThrowIfNull(values);
+        return "/Zooid/Peer/Videos/" + Uri.EscapeDataString(sourceItemId) + "/" + route
+            + Links.LinkTranscodeQuery.Write(values.Append(new("viewerId", viewerId)).Append(new("session", playSessionId)));
+    }
+
+    /// <summary>
     /// Asks the peer, before playback starts, whether a viewer here may stream one of its files through a link.
     /// </summary>
     /// <param name="request">The item and viewer.</param>

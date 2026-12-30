@@ -1,0 +1,56 @@
+name: 'Pack Stolon'
+description: 'Packs the Stolon release the plugin references from its public source, and points NuGet at the package.'
+
+# A fork's token may not read the organization's GitHub Packages feed, so a build that uses this needs no token at all.
+# It exports NUGET_CONFIG, which build.sh reads, and RestoreConfigFile, which every dotnet restore reads.
+# The checkout stays in stolon/, bundled, for the page tests. Node and .NET must be set up first.
+
+runs:
+  using: composite
+  steps:
+    - name: Find the Stolon version
+      id: stolon
+      shell: bash
+      run: |
+        set -euo pipefail
+        VERSION=$(sed -n 's/.*PackageReference Include="Siphonophore.Stolon" Version="\([^"]*\)".*/\1/p' Jellyfin.Plugin.Zooid/Jellyfin.Plugin.Zooid.csproj)
+        test -n "$VERSION" || { echo "::error::No Siphonophore.Stolon version in the project file."; exit 1; }
+        echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+    - name: Checkout Stolon
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: siphonophore-org/stolon
+        ref: v${{ steps.stolon.outputs.version }}
+        path: stolon
+
+    # Stolon pins its own SDK band, which the newest SDK does not satisfy.
+    - name: Setup Stolon's .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      with:
+        global-json-file: stolon/global.json
+
+    - name: Pack Stolon
+      shell: bash
+      env:
+        VERSION: ${{ steps.stolon.outputs.version }}
+      run: |
+        set -euo pipefail
+        bash stolon/scripts/pack.sh "$VERSION"
+        CONFIG="${RUNNER_TEMP}/nuget.config"
+        cat > "$CONFIG" <<XML
+        <?xml version="1.0" encoding="utf-8"?>
+        <configuration>
+          <packageSources>
+            <clear />
+            <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            <add key="stolon" value="${GITHUB_WORKSPACE}/stolon/nupkg" />
+          </packageSources>
+          <packageSourceMapping>
+            <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+            <packageSource key="stolon"><package pattern="Siphonophore.*" /></packageSource>
+          </packageSourceMapping>
+        </configuration>
+        XML
+        echo "NUGET_CONFIG=${CONFIG}" >> "$GITHUB_ENV"
+        echo "RestoreConfigFile=${CONFIG}" >> "$GITHUB_ENV"

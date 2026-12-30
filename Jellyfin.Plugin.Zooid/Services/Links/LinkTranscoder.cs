@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Enums;
+using Jellyfin.Plugin.Zooid.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Utilities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Net;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Siphonophore.Stolon;
+
+namespace Jellyfin.Plugin.Zooid.Services.Links;
+
+/// <summary>
+/// Answers a player's HLS request for a link from a transcode its source runs, when that source transcodes for this server.
+/// The source is picked when the player reads the playlist, and every segment of that play comes from it. A play the source cannot
+/// transcode, or stops transcoding, is left to this server's own transcode.
+/// </summary>
+[PluginService(ServiceLifetime.Singleton)]
+public sealed class LinkTranscoder
+{
+    private const int MaxPlays = 1000;
+
+    private readonly IPluginConfigurationManager _configManager;
+    private readonly ISourceServerClientFactory _clientFactory;
+    private readonly ILinkAccess _access;
+    private readonly LinkGrants _grants;
+    private readonly LinkHealth _health;
+    private readonly LinkCache? _cache;
+    private readonly IServiceProvider _services;
+    private readonly ILogger<LinkTranscoder> _logger;
+    private readonly ExpiringMap<string, LinkRoute> _plays = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="LinkTranscoder"/> class.
+    /// </summary>
+    /// <param name="configManager">Reads the plugin configuration.</param>
+    /// <param name="clientFactory">Builds clients for other servers.</param>
+    /// <param name="access">Tells which sources transcode.</param>
+    /// <param name="grants">The plays in progress.</param>
+    /// <param name="health">Remembers which servers did not answer.</param>
+    /// <param name="services">Resolves the user and media source managers on demand.</param>
+    /// <param name="logger">Writes log entries.</param>
+    /// <param name="cache">The link cache, whose files are transcoded here, or null.</param>
+    public LinkTranscoder(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILinkAccess access, LinkGrants grants, LinkHealth health, IServiceProvider services, ILogger<LinkTranscoder> logger, LinkCache? cache = null)
+    {
+        ArgumentNullException.ThrowIfNull(configManager);
+        ArgumentNullException.ThrowIfNull(clientFactory);
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(grants);
+        ArgumentNullException.ThrowIfNull(health);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(logger);
+        _configManager = configManager;
+        _clientFactory = clientFactory;
+        _access = access;
+        _grants = grants;
+        _health = health;
+        _services = services;
+        _logger = logger;
+        _cache = cache;
+    }
+
+    /// <summary>Gets how long a play is remembered after its last segment, so one paused for hours goes on from the same source.</summary>
+    public static TimeSpan PlayLife { get; } = TimeSpan.FromHours(12);
+
+    /// <summary>Gets how long a source has to start sending a segment, which on a seek includes starting its transcode.</summary>
+    public static TimeSpan SegmentTimeout { get; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>Answers one HLS request for a link.</summary>
+    /// <param name="context">The request, which the caller has checked the viewer's permission for.</param>
+    /// <param name="versionId">The version of the item that is the link.</param>
+    /// <param name="link">The link.</param>
+    /// <param name="userId">The user playing it.</param>
+    /// <returns>The answer, or null to transcode here.</returns>
+    public async Task<IActionResult?> AnswerAsync(ActionExecutingContext context, Guid versionId, LinkEntry link, Guid userId)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(link);
+        var action = (context.ActionDescriptor as ControllerActionDescriptor)?.ActionName;
+        var playSession = context.HttpContext.Request.Query["PlaySessionId"].ToString();
+        if (playSession.Length == 0 || action is not (LinkTranscodes.PlaylistAction or LinkTranscodes.SegmentAction))
+        {
+            return null;
+        }
+
+        var play = $"{playSession}|{versionId.ToString("N", CultureInfo.InvariantCulture)}|{userId.ToString("N", CultureInfo.InvariantCulture)}";
+        try
+        {
+            return action == LinkTranscodes.PlaylistAction
+                ? await PlaylistAsync(context.HttpContext, play, playSession, versionId, link, userId).ConfigureAwait(false)
+                : await SegmentAsync(context, play, playSession, versionId, link, userId).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The player stopped or seeked, which closes the request.
+            return new EmptyResult();
+        }
+    }
+
+    /// <summary>Picks the source for a play and answers with its playlist, or forgets the play and returns null.</summary>
+    private async Task<IActionResult?> PlaylistAsync(HttpContext http, string play, string playSession, Guid versionId, LinkEntry link, Guid userId)
+    {
+        _plays.Remove(play);
+
+        // A holder has no library to transcode from, so the link's own server is asked in its place.
+        var route = LinkFallback.ReportedTo(link, _grants.RouteFor(link.LinkId, userId));
+        if (_cache?.Holds(link.LinkId) == true
+            || !_access.AllowsTranscoding(route.ServerKey)
+            || _health.IsDown(route.ServerKey)
+            || !MayTranscode(userId)
+            || ServerFor(route) is not { } server
+            || LinkViewer.IdFor(server, userId) is not { } viewer
+            || Shape(http.Request.Query, versionId, LinkTranscodeQuery.StartKey, LinkTranscodeQuery.LengthKey) is not { } values)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var client = _clientFactory.Create(server);
+            var (status, playlist, body) = await client.GetTranscodePlaylistAsync(route.ItemId, viewer, playSession, values, http.RequestAborted).ConfigureAwait(false);
+            _health.Answered(server.Key);
+            if (LinkTranscodePlaylist.WithQuery(playlist, http.Request.QueryString.Value ?? string.Empty) is not { } dressed)
+            {
+                LeftHere(server, link, $"{status} {ReasonText.English(ReasonText.FromBody(body))}");
+                return null;
+            }
+
+            _plays.Set(play, route);
+            return new ContentResult { Content = dressed, ContentType = MimeTypes.GetMimeType("playlist.m3u8"), StatusCode = StatusCodes.Status200OK };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _health.Failed(server.Key);
+            LeftHere(server, link, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Opens a segment on the source that gave the playlist, or forgets the play and returns null.</summary>
+    private async Task<IActionResult?> SegmentAsync(ActionExecutingContext context, string play, string playSession, Guid versionId, LinkEntry link, Guid userId)
+    {
+        if (!_plays.TryGet(play, out var route))
+        {
+            return null;
+        }
+
+        var http = context.HttpContext;
+        var segment = $"{context.RouteData.Values["segmentId"]}.{context.RouteData.Values["container"]}";
+        if (ServerFor(route) is not { } server
+            || LinkViewer.IdFor(server, userId) is not { } viewer
+            || Shape(http.Request.Query, versionId) is not { } values)
+        {
+            _plays.Remove(play);
+            return null;
+        }
+
+        var client = _clientFactory.Create(server);
+        HttpResponseMessage? response = null;
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
+            deadline.CancelAfter(SegmentTimeout);
+            response = await client.OpenTranscodeSegmentAsync(route.ItemId, segment, viewer, playSession, values, deadline.Token).ConfigureAwait(false);
+            _health.Answered(server.Key);
+            if (response.IsSuccessStatusCode)
+            {
+                _plays.Set(play, route);
+                http.Response.RegisterForDispose(response);
+                http.Response.RegisterForDispose(client);
+                http.Response.RegisterForDispose(_grants.Hold(link.LinkId, userId));
+                return new LinkSegmentResult(response, "segment" + System.IO.Path.GetExtension(segment), LinkStreamer.StallTimeout, _logger);
+            }
+
+            LeftHere(server, link, ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (!http.RequestAborted.IsCancellationRequested)
+        {
+            _health.Failed(server.Key);
+            LeftHere(server, link, ex.Message);
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+
+        _plays.Remove(play);
+        response?.Dispose();
+        client.Dispose();
+        return null;
+    }
+
+    /// <summary>
+    /// What shapes the transcode, or null when it needs a track only this server has. Tracks inside the file have the same index on both
+    /// servers, and a subtitle file beside the link has not.
+    /// </summary>
+    private IReadOnlyDictionary<string, string>? Shape(IQueryCollection query, Guid versionId, params string[] without)
+    {
+        var streams = _services.GetService<IMediaSourceManager>()?.GetMediaStreams(versionId) ?? Array.Empty<MediaStream>();
+        if (Index("AudioStreamIndex") is { } audio && !Inside(audio))
+        {
+            return null;
+        }
+
+        if (Index("SubtitleStreamIndex") is not { } subtitle || Inside(subtitle))
+        {
+            return LinkTranscodeQuery.Pick(query, without);
+        }
+
+        var burned = string.Equals(query["SubtitleMethod"].ToString(), "Encode", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(query["AlwaysBurnInSubtitleWhenTranscoding"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        return burned ? null : LinkTranscodeQuery.Pick(query, [.. without, "SubtitleStreamIndex", "SubtitleMethod", "SubtitleCodec"]);
+
+        int? Index(string name) => int.TryParse(query[name].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 ? index : null;
+
+        bool Inside(int index) => streams.Any(stream => stream.Index == index && !stream.IsExternal);
+    }
+
+    /// <summary>Whether this server's own rules let a user transcode, which Jellyfin would check as its ffmpeg starts.</summary>
+    private bool MayTranscode(Guid userId)
+        => _services.GetService<IUserManager>()?.GetUserById(userId)?.HasPermission(PermissionKind.EnableVideoPlaybackTranscoding) == true;
+
+    /// <summary>The server entry a route names, while it is configured and on.</summary>
+    private SourceServer? ServerFor(LinkRoute route)
+        => _configManager.Configuration.FindServer(route.ServerKey) is { IsEnabled: true, IsConfigured: true } server ? server : null;
+
+    /// <summary>Logs that a play is transcoded here after its source could not.</summary>
+    private void LeftHere(SourceServer server, LinkEntry link, string why)
+        => _logger.LogWarning(
+            "'{Server}' could not transcode {Path}, so this server transcodes it: {Reason}",
+            FormatUtilities.SanitizeForLog(server.DisplayName),
+            FormatUtilities.SanitizeForLog(link.LinkPath),
+            FormatUtilities.SanitizeForLog(why, 300));
+}

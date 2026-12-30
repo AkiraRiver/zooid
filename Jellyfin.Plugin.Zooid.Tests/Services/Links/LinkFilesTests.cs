@@ -57,7 +57,7 @@ public sealed class LinkFilesTests : IDisposable
 
         var url = files.UrlFor("abc123");
 
-        Assert.StartsWith(LinkTestFiles.Address + "/Zooid/Link/abc123?k=", url, StringComparison.Ordinal);
+        Assert.StartsWith(LinkTestFiles.Address + "/Zooid/Videos/abc123?k=", url, StringComparison.Ordinal);
         var secret = url[(url.IndexOf("?k=", StringComparison.Ordinal) + 3)..];
         Assert.Equal(43, secret.Length);
         Assert.DoesNotContain(secret, c => c is '=' or '+' or '/');
@@ -250,6 +250,27 @@ public sealed class LinkFilesTests : IDisposable
     }
 
     /// <summary>
+    /// A link's address has a Videos segment, and a link at the other route is this plugin's own but not current.
+    /// True: plugins that hold page answers in memory let a link's stream through, and the next sync writes such a link again.
+    /// False: a film would be held in memory until it is whole, or a link at the other route would be left as it is or taken for a user's file.
+    /// </summary>
+    [Fact]
+    public void LinkAtTheOtherRoute_IsOwnAndIsWrittenAgain()
+    {
+        var files = LinkTestFiles.Create(_dir);
+        var path = Path.Combine(_dir, "Other.strm");
+        var current = files.UrlFor("abc");
+        File.WriteAllText(path, current.Replace(LinkFiles.Route, LinkFiles.OtherRoute, StringComparison.Ordinal) + "\n");
+
+        var before = (LinkFiles.IsOwnLink(path), files.IsCurrent(path, "abc"));
+        files.Write(path, "abc", replace: true);
+
+        Assert.Equal((true, false), before);
+        Assert.True(files.IsCurrent(path, "abc"));
+        Assert.Contains("/Videos/", LinkFiles.ReadUrl(path), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A URL points at the link route only when it holds the whole route segment, in any case.
     /// True: this plugin's links are told from every other .strm.
     /// False: a user's stream would be removed as a link, or a link left behind as a user's file.
@@ -261,6 +282,10 @@ public sealed class LinkFilesTests : IDisposable
     [InlineData("", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
     [InlineData("http://127.0.0.1:8096/zooid/link/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/zooid/videos/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Videos", false)]
+    [InlineData("http://127.0.0.1:8096/Videos/abc/stream", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Linker/abc", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Link", false)]
     [InlineData("http://example.invalid/stream.m3u8", false)]

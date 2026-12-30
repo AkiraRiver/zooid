@@ -84,6 +84,8 @@ public class LinkController : ControllerBase
     /// <returns>An empty result once the stream is written, or the status that refuses it.</returns>
     [HttpGet("{linkId}")]
     [HttpHead("{linkId}")]
+    [HttpGet("/" + LinkFiles.OtherRoute + "/{linkId}")]
+    [HttpHead("/" + LinkFiles.OtherRoute + "/{linkId}")]
     public async Task<IActionResult> Get([FromRoute] string linkId, [FromQuery(Name = "k")] string? key)
     {
         if (!FromThisServer(HttpContext))

@@ -20,10 +20,12 @@ A link is one hop. No `.strm` on a server, one of its links or one a user made, 
 The `.strm` holds one line, an address on the linking server itself:
 
 ```text
-http://127.0.0.1:{port}{base URL}/zooid/link/{id}?k={secret}
+http://127.0.0.1:{port}{base URL}/zooid/videos/{id}?k={secret}
 ```
 
-No credential for the source is ever written into a file. When someone presses play, the linking server asks the source whether the play is allowed, then streams the file from the source with seeks passed through as byte ranges. Direct play, direct stream, and transcoding all work on the linking server, and the client never sees the link's address.
+No credential for the source is ever written into a file. When someone presses play, the linking server asks the source whether the play is allowed, then streams the file from the source with seeks passed through as byte ranges. Direct play, direct stream, and transcoding all work on the linking server, and the client never sees the link's address. The source can also transcode, and then the linking server only passes the result on. See [Transcoding on the Source](#transcoding-on-the-source).
+
+The path has a `videos` segment since other plugins hold an answer in memory while they look for a page to change, and most leave out paths with that segment. A link that points at `/zooid/link/` still plays, and the next **Sync content** run writes it again.
 
 ## Setting Up
 
@@ -36,8 +38,9 @@ On the **Connections** page, open the connection for the linking server. Its **D
 With **Allow linking** on, these appear:
 
 * **Link streams at once** sets the most streams that server may run at once. 0 is no limit.
+* **Transcode for links** transcodes here for that server's viewers, and is off by default. See [Transcoding on the Source](#transcoding-on-the-source).
 * **Compatibility mode** is **Disabled** or **Enabled**. **Enabled** lets that server stream links from here for its clients that send no token. See [Compatibility Mode](#compatibility-mode). The default is **Disabled**.
-* **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, since links are never transcoded on the source. A film held in several versions still plays in a smaller version. See [Versions](#versions).
+* **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, whether or not it would be transcoded. A film held in several versions still plays in a smaller version. See [Versions](#versions).
 * **Link speed (Mbps)** caps each link stream and each link cache download to that server. 0 is no limit.
 * **Scheduled link speed (Mbps)** applies during the scheduled hours set under **Settings > Bandwidth**, while **Scheduled speed** is on there. 0 is no limit.
 
@@ -75,6 +78,28 @@ That user must exist, be enabled, be able to see the item including its parental
 
 !!! warning "No Plays as user"
     With **Plays as** set to **None** under **Settings > This server** and **Default** on the connection, the source checks only that the file is in an offered library. Any viewer on the linking server can stream it, no bitrate limit applies, and playback does not show on the source.
+
+## Transcoding on the Source
+
+Without it, a viewer who needs a transcode has the linking server read the whole file from the source and transcode it. With **Transcode for links** on, the source reads the file, transcodes it, and sends the result. The linking server runs no ffmpeg, and only the smaller transcoded stream crosses the network.
+
+1. On the source, open the connection for the linking server under **Connections**.
+2. Turn on **Allow linking**, then **Transcode for links**, and save.
+
+There is nothing to set on the linking server. It learns that the source transcodes when a viewer presses play, and the player still talks only to the linking server.
+
+* **The source's settings apply.** It uses its own ffmpeg, hardware acceleration, and encoding settings from **Dashboard > Playback**.
+* **Both servers' rules apply.** The viewer needs permission to transcode video on the linking server, and the **Plays as** user needs it on the source.
+* **The stream limits and link speed apply**, as for any link stream.
+* **It covers HLS**, which Jellyfin's own apps use to transcode, whether the video is transcoded or copied into another container.
+* **It ends with the playback.** A stop report ends the transcode on the source, and one with no request and no report ends after a minute.
+
+The linking server transcodes the play itself, as it does with the switch off, in these cases:
+
+* The file is in the link cache.
+* The source fails or refuses the transcode, before or partway through a play. The linking server's log says why.
+* A subtitle file beside the link must be burned in, since the source may not have it. Subtitles inside the file are burned in on the source.
+* The player asks for one continuous transcoded file rather than HLS.
 
 ## Compatibility Mode
 
@@ -211,7 +236,7 @@ Playback of a link shows on the source as a live session under the client name `
 * The activity log and playback plugins on the source see the play.
 * Stopping updates played state, play count, and resume position for the **Plays as** user through Jellyfin's own rules.
 
-The session always shows as Direct Play or Direct Stream. The source only sends the file, and any transcode runs on the linking server.
+The session always shows as Direct Play or Direct Stream, even while the source transcodes for it.
 
 Progress is reported at most every 30 seconds, and at once on a pause or resume. A stop report that fails is tried twice more. If no report arrives for ten minutes, the source stops the playback. The session leaves the source's dashboard 20 minutes after its last report. Nothing the source does to the session reaches the viewer, so the source's housekeeping never stops someone watching elsewhere.
 
@@ -325,7 +350,8 @@ Every sync type that matches by path matches when one server holds `Film.mkv` an
 * **Only a viewer the source allowed can be read for.** A user is recorded when a source allows them at play, or when they press play on a cached link. A stream request on a link must come from a user who holds that permission. A subtitle or attachment request with no user, which is how players such as webOS ask, is read while a viewer is playing the link and refused otherwise. A permission nobody uses expires after two minutes, and once in use it lasts an hour after the last read.
 * **A stream with no token needs compatibility mode.** With it on, such a stream is read as the user whose play opened the play session it names, while that user's permission lasts. A play session Jellyfin did not give a play the source allowed opens nothing. See [Compatibility Mode](#compatibility-mode).
 * **The address never reaches a client.** It is cleared from playback info and from every item response. Jellyfin's file route refuses links.
-* **Direct play streams for the viewer.** With **Stream direct play of links per user** on, which is the default, Zooid streams a direct play on Jellyfin's own route for the signed in user who pressed play. Transcodes, subtitle extraction, and the media probe read through the loopback address.
+* **Direct play streams for the viewer.** With **Stream direct play of links per user** on, which is the default, Zooid streams a direct play on Jellyfin's own route for the signed in user who pressed play. Transcodes on the linking server, subtitle extraction, and the media probe read through the loopback address.
+* **A transcode on the source carries only what shapes it**, such as the codec, the size, and the bitrate. The player's token and device stay on the linking server, and a playlist that names any address but the linking server's own segments is refused.
 * **A cached link follows the linking server's rules only.** Any user there who can see the item can play it, including one the source would refuse, and it plays after the source turns off **Allow linking** until the next **Sync content** run drops the file. Turn off **Cache this library's links**, or use **Delete cached files**, where the source's rules must always apply.
 
 ## Troubleshooting
@@ -384,7 +410,7 @@ The link cache logs why a file was not cached:
 
 * **A source must be up.** A link cannot play while its source is unreachable, unless another server it pulls from holds the same file or the file is in the link cache.
 * **Clients must ask before they stream.** Clients that open a stream without first asking Jellyfin for playback are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not. A client that asks first but streams with no token plays only with [Compatibility Mode](#compatibility-mode).
-* **Two viewers transcoding one link at once** are both checked by the source, but their reads count under the viewer seen most recently, since Jellyfin's ffmpeg reads a link without saying who for. Direct play is streamed, counted, and limited for each viewer. Turn off **Stream direct play of links per user** for a player that cannot direct play links with it on.
-* **No transcoding on the source.** A link streams the file as it is. A version over the bitrate limit is refused rather than transcoded on the source. The linking server can still transcode.
+* **Two viewers transcoding one link at once on the linking server** are both checked by the source, but their reads count under the viewer seen most recently, since Jellyfin's ffmpeg reads a link without saying who for. Direct play is streamed, counted, and limited for each viewer. Turn off **Stream direct play of links per user** for a player that cannot direct play links with it on.
+* **A version over the bitrate limit is refused**, even with **Transcode for links** on.
 * **Trickplay and chapter images** are only what the source made, and need **Take link images from the source** on.
 * **Only video is linked.** Audio and books in a Link mapping are copied.

@@ -1487,7 +1487,7 @@ def scenario_links(creds, apis):
                    "the .nfo carries the source's plot, year, and genre")
         with open(link, encoding="utf-8") as f:
             url = f.read().strip()
-        expect(url.startswith("http://127.0.0.1:8096/Zooid/Link/") and "?k=" in url, "the .strm holds a loopback URL with a secret")
+        expect(url.startswith("http://127.0.0.1:8096/Zooid/Videos/") and "?k=" in url, "the .strm holds a loopback URL with a secret")
         expect(os.path.exists(os.path.join(STATE, "media", "local", "Movies", "Only A (2021)", "Only A (2021).mp4")), "the copied film is untouched")
 
         wait_until(lambda: find_item(local, "Movie", needle) is not None, 150, "local lists the linked film")
@@ -1508,7 +1508,7 @@ def scenario_links(creds, apis):
 
         # Per user: the source's own rules decide, and a refusal shows at PlaybackInfo.
         details = local.get(f"/Users/{lu}/Items/{item['Id']}")
-        expect(all("/Zooid/Link/" not in (m.get("Path") or "") for m in details.get("MediaSources") or []),
+        expect(all("/Zooid/Videos/" not in (m.get("Path") or "") for m in details.get("MediaSources") or []),
                "an item's details never show the link's URL")
         wrong = run(["docker", "exec", "zooid-it-local", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", url.split("?k=")[0] + "?k=wrong"], capture=True, check=False)
         expect(wrong.stdout.strip() == "403", "the link URL refuses local itself when the secret is wrong")
@@ -2142,7 +2142,7 @@ def scenario_link_download(creds, apis):
         status, _, body = http(local, "GET", path, {"Range": "bytes=1000-1999"})
         expect(status == 206 and body == data[1000:2000], f"a download resumes from a range ({status})")
         status, _, body = http(local, "GET", f"/Items/{film.item['Id']}/File")
-        expect(status == 403 and b"/Zooid/Link/" not in body, f"Jellyfin's file route still refuses a link ({status})")
+        expect(status == 403 and b"/Zooid/Videos/" not in body, f"Jellyfin's file route still refuses a link ({status})")
 
         a.post(f"/Users/{au}/Policy", dict(source_policy, EnableContentDownloading=False), expect=204)
         status, _, body = http(local, "GET", path)
@@ -2861,6 +2861,20 @@ def scenario_link_hls(creds, apis):
         status, _, ts = http(film.local, "GET", f"/Videos/{film.item['Id']}/{segment}", timeout=120) if segment else (0, {}, b"")
         expect(status == 200 and len(ts) > 188 and ts[0] == 0x47, f"the first segment is MPEG-TS transcoded from the link ({status}, {len(ts)} bytes)")
         film.local.call("DELETE", f"/Videos/ActiveEncodings?deviceId=it-local&playSessionId=it-hls", raw=True)
+
+        # With Transcode for links on, the source runs the ffmpeg and local runs none.
+        set_entry(film.a, "local", LinkTranscoding=True)
+        film.play_info()
+        ran = lambda name: int(run(["docker", "exec", name, "sh", "-c", "ls /config/log /cache/log 2>/dev/null | grep -c '^FFmpeg.*Transcode' || true"], capture=True).stdout.strip() or 0)
+        before = (ran("zooid-it-source-a"), ran("zooid-it-local"))
+        handed = query.replace("it-hls-", "it-source-")
+        status, _, playlist = http(film.local, "GET", f"/Videos/{film.item['Id']}/main.m3u8?{handed}")
+        segment = next((l for l in playlist.decode(errors="ignore").splitlines() if l and not l.startswith("#")), None)
+        expect(status == 200 and segment is not None, f"the source's playlist lists segments ({status})")
+        status, _, ts = http(film.local, "GET", f"/Videos/{film.item['Id']}/{segment}", timeout=120) if segment else (0, {}, b"")
+        expect(status == 200 and len(ts) > 188 and ts[0] == 0x47, f"the first segment is MPEG-TS transcoded on the source ({status}, {len(ts)} bytes)")
+        after = (ran("zooid-it-source-a"), ran("zooid-it-local"))
+        expect(after[0] > before[0] and after[1] == before[1], f"only the source ran ffmpeg ({before} to {after})")
     finally:
         film.teardown()
 
@@ -2872,16 +2886,16 @@ def scenario_link_hostile(creds, apis):
         film.play_info()
         with open(film.link, encoding="utf-8") as f:
             url = f.read().strip()
-        link_id = url.split("/Zooid/Link/")[1].split("?")[0]
+        link_id = url.split("/Zooid/Videos/")[1].split("?")[0]
         secret = url.split("?k=")[1]
-        prefix = url.split("/Zooid/Link/")[0]
+        prefix = url.split("/Zooid/Videos/")[0]
         cases = {
-            "a path climbing out of the route": (prefix + "/Zooid/Link/..%2F..%2FSystem%2FInfo?k=" + secret, "403"),
-            "a link id that is not a row": (prefix + "/Zooid/Link/" + "0" * 32 + "?k=" + secret, "403"),
-            "a very long link id": (prefix + "/Zooid/Link/" + "a" * 3000 + "?k=x", "403"),
-            "no secret": (prefix + "/Zooid/Link/" + link_id, "403"),
-            "the secret of another link": (prefix + "/Zooid/Link/" + link_id[::-1] + "?k=" + secret, "403"),
-            "an empty secret": (prefix + "/Zooid/Link/" + link_id + "?k=", "403"),
+            "a path climbing out of the route": (prefix + "/Zooid/Videos/..%2F..%2FSystem%2FInfo?k=" + secret, "403"),
+            "a link id that is not a row": (prefix + "/Zooid/Videos/" + "0" * 32 + "?k=" + secret, "403"),
+            "a very long link id": (prefix + "/Zooid/Videos/" + "a" * 3000 + "?k=x", "403"),
+            "no secret": (prefix + "/Zooid/Videos/" + link_id, "403"),
+            "the secret of another link": (prefix + "/Zooid/Videos/" + link_id[::-1] + "?k=" + secret, "403"),
+            "an empty secret": (prefix + "/Zooid/Videos/" + link_id + "?k=", "403"),
         }
         for label, (target, code) in cases.items():
             got = in_local(target)
@@ -2895,13 +2909,13 @@ def scenario_link_hostile(creds, apis):
         expect(got in ("200", "206", "416"), f"a malformed Range is answered, not failed ({got})")
         got = in_local("-I", url)
         expect(got in ("200", "206"), f"HEAD on a link with a live grant answers ({got})")
-        status, _, _ = http(film.local, "GET", "/Zooid/Link/" + link_id + "?k=" + secret)
+        status, _, _ = http(film.local, "GET", "/Zooid/Videos/" + link_id + "?k=" + secret)
         expect(status == 403, f"the right link and secret from outside the server are refused ({status})")
         for route, body in (("Peer/Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Manage/Cache", {"PoolSharePercent": 100})):
             status, _ = film.local.call("POST", f"/Zooid/{route}", body)
             expect(status == 403, f"an unsigned call to {route} is refused ({status})")
         status, _, body = http(film.local, "GET", f"/Items/{film.item['Id']}/Download")
-        expect(status == 200 and b"/Zooid/Link/" not in body, f"downloading a link sends the file, never the .strm ({status})")
+        expect(status == 200 and b"/Zooid/Videos/" not in body, f"downloading a link sends the file, never the .strm ({status})")
         logs = run(["docker", "logs", "--since", "3m", "zooid-it-local"], capture=True, check=False)
         errors = [l for l in (logs.stdout + logs.stderr).splitlines() if "[ERR]" in l and ("Link" in l or "Zooid" in l)]
         expect(not errors, f"none of those requests logged an error ({errors[:2]})")
@@ -3512,7 +3526,7 @@ def scenario_chaos_fuzz_routes(creds, apis):
     import random as _random
     rng = _random.Random(99)
     targets = ["/Zooid/Peer/Stream/Check", "/Zooid/Peer/Playback", "/Zooid/Manage/Cache", "/Zooid/PromoteItems"]
-    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Link/{g}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
+    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Videos/{g}", "/Zooid/Link/{g}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
     values = [None, 0, -1, 2**63, 1.5, True, "", " ", "x" * 70000, "\u0000‮", "../../etc/passwd", [], {}, [1, "a"], {"a": {"b": {"c": []}}}, "00000000-0000-0000-0000-000000000000"]
     fields = ["ServerId", "ItemId", "UserId", "SourceUserId", "SessionKey", "Event", "PositionTicks", "PoolSharePercent", "LinkCachePath", "SourceItemIds", "PlayMethod", "IsPaused"]
     statuses = {}

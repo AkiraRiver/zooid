@@ -63,6 +63,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     private readonly IServiceProvider? _services;
     private readonly LinkCache? _cache;
     private readonly IPluginConfigurationManager? _configManager;
+    private readonly LinkTranscoder? _transcoder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkPlaybackFilter"/> class.
@@ -76,7 +77,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     /// <param name="configManager">Reads whether links stream directly, or null to stream them directly.</param>
     /// <param name="services">Resolves the user and trickplay managers on demand, or null.</param>
     /// <param name="cache">The link cache a held file plays from, or null.</param>
-    public LinkPlaybackFilter(ILibraryManager libraryManager, ILinkRegistry links, LinkGrants grants, ILinkAccess access, ILogger<LinkPlaybackFilter> logger, LinkStreamer? streamer = null, IPluginConfigurationManager? configManager = null, IServiceProvider? services = null, LinkCache? cache = null)
+    /// <param name="transcoder">Has the source transcode a link, or null to transcode every link here.</param>
+    public LinkPlaybackFilter(ILibraryManager libraryManager, ILinkRegistry links, LinkGrants grants, ILinkAccess access, ILogger<LinkPlaybackFilter> logger, LinkStreamer? streamer = null, IPluginConfigurationManager? configManager = null, IServiceProvider? services = null, LinkCache? cache = null, LinkTranscoder? transcoder = null)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(links);
@@ -84,6 +86,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(logger);
         _cache = cache;
+        _transcoder = transcoder;
         _services = services;
         _streamer = streamer;
         _configManager = configManager;
@@ -216,6 +219,16 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             {
                 // Streaming here names the user, which the link's own address cannot.
                 context.Result = new LinkStreamResult(_streamer, links[0].Link, new LinkGrant(streaming, false, _grants.RouteFor(links[0].Link.LinkId, streaming)));
+                return;
+            }
+
+            // A source that transcodes sends the segments itself, so this server's ffmpeg never reads the link.
+            if (_transcoder is not null
+                && string.Equals(controller, LinkTranscodes.Controller, StringComparison.Ordinal)
+                && (userId ?? SessionUser(context, links[0].Link)) is { } viewer
+                && await _transcoder.AnswerAsync(context, links[0].VersionId, links[0].Link, viewer).ConfigureAwait(false) is { } transcoded)
+            {
+                context.Result = transcoded;
                 return;
             }
         }

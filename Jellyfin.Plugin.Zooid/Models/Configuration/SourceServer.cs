@@ -50,6 +50,12 @@ public class SourceServer
     /// </summary>
     public bool LinkCompatibility { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this server transcodes its files for that server's links and sends the result,
+    /// instead of sending the file as it is. Off until an administrator allows it, since it uses this server's processor.
+    /// </summary>
+    public bool LinkTranscoding { get; set; }
+
     /// <summary>Gets or sets the most link streams that server may hold at once, or 0 for no limit.</summary>
     public int LinkMaxStreams { get; set; }
 

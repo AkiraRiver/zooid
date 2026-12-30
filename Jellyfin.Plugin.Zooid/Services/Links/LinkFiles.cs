@@ -19,8 +19,16 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class LinkFiles
 {
-    /// <summary>The route the URL in every link points at.</summary>
-    public const string Route = "Zooid/Link";
+    /// <summary>
+    /// The route the URL in every link points at. Plugins that rewrite Jellyfin's pages hold an answer in memory until it is whole,
+    /// and leave out any path with a Videos segment, so the segment keeps a link streaming beside them.
+    /// </summary>
+    public const string Route = "Zooid/Videos";
+
+    /// <summary>
+    /// The other route a link may point at. It plays the same, and <b>Sync content</b> writes such a link again with <see cref="Route"/>.
+    /// </summary>
+    public const string OtherRoute = "Zooid/Link";
 
     private const string KeyFile = "zooid-link.key";
 
@@ -117,7 +125,9 @@ public sealed class LinkFiles
     /// <param name="url">The URL, or null.</param>
     /// <returns><c>true</c> when it points at the route.</returns>
     public static bool PointsAtLinkRoute(string? url)
-        => url is not null && url.Contains("/" + Route + "/", StringComparison.OrdinalIgnoreCase);
+        => url is not null
+            && (url.Contains("/" + Route + "/", StringComparison.OrdinalIgnoreCase)
+                || url.Contains("/" + OtherRoute + "/", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Whether the file at <paramref name="path"/> is a .strm this plugin wrote, whatever id and secret

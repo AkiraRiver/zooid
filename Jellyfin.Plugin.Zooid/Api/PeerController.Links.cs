@@ -220,6 +220,7 @@ public partial class PeerController
             StreamLimit = Math.Max(0, peer.LinkMaxStreams),
             DownloadAllowed = request.Download,
             Compatibility = peer.LinkCompatibility,
+            Transcoding = policy.Transcodes(peer),
             ReaderRating = peer.ReaderRating
         });
     }
@@ -229,13 +230,14 @@ public partial class PeerController
     /// </summary>
     /// <param name="report">What the linking server reports about the playback.</param>
     /// <param name="sessions">Applies the report.</param>
+    /// <param name="transcodes">Keeps or ends the transcode behind the playback, or null when none run here.</param>
     /// <returns>204, or 403 with why the report was refused.</returns>
     [HttpPost("Playback")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> Playback([FromBody] PeerPlaybackReport report, [FromServices] LinkPlaybackSessions sessions)
+    public async Task<IActionResult> Playback([FromBody] PeerPlaybackReport report, [FromServices] LinkPlaybackSessions sessions, [FromServices] LinkTranscodes? transcodes = null)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         if (report is null || report.SessionKey?.Length > 256 || report.ClientType?.Length > 256 || report.ViewerId?.Length > 256)
@@ -258,6 +260,11 @@ public partial class PeerController
         {
             _logger.LogDebug("Ignored a playback report from '{Server}': {Reason}", Siphonophore.Stolon.FormatUtilities.SanitizeForLog(peer.DisplayName), Siphonophore.Stolon.FormatUtilities.SanitizeForLog(ReasonText.English(why), 300));
             return StatusCode(StatusCodes.Status403Forbidden, why);
+        }
+
+        if (transcodes is not null)
+        {
+            await transcodes.ReportAsync(peer, report).ConfigureAwait(false);
         }
 
         return NoContent();

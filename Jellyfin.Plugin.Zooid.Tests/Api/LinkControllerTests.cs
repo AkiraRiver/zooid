@@ -212,7 +212,7 @@ public sealed class LinkControllerTests : IDisposable
     }
 
     /// <summary>
-    /// The link route is anonymous, lives under Zooid/Link, and its one action answers GET and HEAD only.
+    /// The link route is anonymous, lives under Zooid/Videos and Zooid/Link, and its one action answers GET and HEAD only.
     /// True: Jellyfin's own callers, which send no token, can read a link and nothing can be written through it.
     /// False: links would not play, or the one anonymous route would accept writes.
     /// </summary>
@@ -228,8 +228,9 @@ public sealed class LinkControllerTests : IDisposable
         Assert.Equal(nameof(LinkController.Get), action.Name);
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Equal(LinkFiles.Route, controller.GetCustomAttribute<RouteAttribute>()!.Template);
-        Assert.Equal(new[] { "GET", "HEAD" }, action.GetCustomAttributes<HttpMethodAttribute>().SelectMany(a => a.HttpMethods).OrderBy(v => v, StringComparer.Ordinal).ToArray());
-        Assert.All(action.GetCustomAttributes<HttpMethodAttribute>(), a => Assert.Equal("{linkId}", a.Template));
+        var verbs = action.GetCustomAttributes<HttpMethodAttribute>().ToLookup(a => a.Template, a => Assert.Single(a.HttpMethods));
+        Assert.Equal(new[] { "/" + LinkFiles.OtherRoute + "/{linkId}", "{linkId}" }, verbs.Select(v => v.Key).Order(StringComparer.Ordinal).ToArray());
+        Assert.All(verbs, v => Assert.Equal(new[] { "GET", "HEAD" }, v.Order(StringComparer.Ordinal).ToArray()));
     }
 
     private static DefaultHttpContext Request(string? remote, string? local)

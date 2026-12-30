@@ -206,13 +206,14 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | Controller | Route | Caller | Serves |
 | :--- | :--- | :--- | :--- |
 | `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, vouches, media segments, stamps |
+| `PeerController.Videos` | `/zooid/peer/videos` | Signed | The playlist and segments of a transcode this server runs for a link |
 | `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, link details, link images, this server's links, removals, copies |
 | `ZooidCatalogController` | `/zooid/catalog` | Signed | The offered libraries and a page of their items |
 | `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
 | `ZooidDepotController` | `/zooid/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
 | `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
 | `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
-| `LinkController` | `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
+| `LinkController` | `/zooid/videos`, `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
 | `ZooidManageController` | `/zooid/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
 | `ManagedController` | `/zooid/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
@@ -321,7 +322,7 @@ A change travels as a hint that names the object, never the value. The receiver 
 
 ## Links
 
-A link is a `.strm` holding an address on the linking server itself, `/zooid/link/{linkid}?k={secret}`. The secret is an HMAC keyed by `zooid-link.key` in Jellyfin's data folder, so no credential for the source is ever written to a file.
+A link is a `.strm` holding an address on the linking server itself, `/zooid/videos/{linkid}?k={secret}`. The secret is an HMAC keyed by `zooid-link.key` in Jellyfin's data folder, so no credential for the source is ever written to a file.
 
 | Step | Where |
 | :--- | :--- |
@@ -333,6 +334,8 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/lin
 | Allow the stream for a short time | `LinkGrants` |
 | Serve the address in the `.strm` | `LinkController`, which accepts only this server's own requests |
 | Stream the bytes | `LinkStreamer`, from the link cache or `GET /zooid/peer/stream/{itemid}` |
+| Hand a transcode to the source | `LinkPlaybackFilter`, `LinkTranscoder`, `LinkSegmentResult`, with `LinkTranscodeQuery` and `LinkTranscodePlaylist` choosing what crosses |
+| Transcode on the source | `PeerController.Videos`, then `LinkTranscodes`, which runs Jellyfin's own HLS actions inside the signed request as the **Plays as** user |
 | Send a link's file for Jellyfin's **Download** | `LinkPlaybackFilter`, `LinkStreamResult`, `LinkStreamer` |
 | Check the connection and enforce limits on the source | `LinkPolicy`, `LinkSessions`, and Stolon's `ThrottledReadStream` |
 | Show playback on the source, with no controls | `LinkPlaybackReporter` through `POST /zooid/peer/playback`, then `LinkPlaybackSessions`, `LinkSessionController`, and `LinkSessionSweeper` |

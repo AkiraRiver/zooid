@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using Jellyfin.Data;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
@@ -326,6 +327,35 @@ public sealed class PeerControllerLinksTests : IDisposable
 
         var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((allowLinking, compatibility && allowLinking), (body.Allowed, body.Compatibility));
+    }
+
+    /// <summary>
+    /// An allowed check says this server transcodes only when the connection allows it and its Plays as user may transcode.
+    /// True: the linking server hands a transcode over only to a source that will run it.
+    /// False: a source's processor would be used without its operator allowing it, or a play would start on a source that refuses it.
+    /// </summary>
+    /// <param name="transcoding">Whether the connection allows transcoding.</param>
+    /// <param name="mayTranscode">Whether the Plays as user may transcode, or null for no Plays as user.</param>
+    /// <param name="expected">Whether the answer says this server transcodes.</param>
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void CheckStream_SaysItTranscodesOnlyWhenAllowed(bool transcoding, bool? mayTranscode, bool expected)
+    {
+        _peer.LinkTranscoding = transcoding;
+        if (mayTranscode is { } may)
+        {
+            var user = new Jellyfin.Database.Implementations.Entities.User("viewer", "Default", "Default");
+            user.SetPermission(Jellyfin.Database.Implementations.Enums.PermissionKind.EnableVideoPlaybackTranscoding, may);
+            _harness.UserManagerStub.Answer(nameof(IUserManager.GetUserById), _ => user);
+            _peer.PlaysAsUserId = user.Id.ToString("N");
+        }
+
+        var transcodes = Policy().Transcodes(_peer);
+
+        Assert.Equal(expected, transcodes);
     }
 
     /// <summary>

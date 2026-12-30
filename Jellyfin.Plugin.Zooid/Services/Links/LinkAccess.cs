@@ -39,6 +39,7 @@ public sealed class LinkAccess : ILinkAccess
     private readonly TimeSpan _hedge;
     private readonly ConcurrentDictionary<string, ReaderRating> _ratings = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _compatible = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _transcoding = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkAccess"/> class.
@@ -107,6 +108,10 @@ public sealed class LinkAccess : ILinkAccess
     /// <inheritdoc />
     public bool AllowsCompatibility(string serverKey)
         => serverKey is not null && _compatible.TryGetValue(serverKey, out var allowed) && allowed;
+
+    /// <inheritdoc />
+    public bool AllowsTranscoding(string serverKey)
+        => serverKey is not null && _transcoding.TryGetValue(serverKey, out var allowed) && allowed;
 
     /// <inheritdoc />
     public Task<LinkChoice> ChooseAsync(LinkEntry link, Guid? userId, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
@@ -473,10 +478,11 @@ public sealed class LinkAccess : ILinkAccess
                 return new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkNeedsNewerForDownload, server.DisplayName) };
             }
 
-            // Only an allowed answer carries the source's word on compatibility mode.
+            // Only an allowed answer carries the source's word on compatibility mode and transcoding.
             if (answer.Allowed)
             {
                 _compatible[server.Key] = answer.Compatibility;
+                _transcoding[server.Key] = answer.Transcoding;
             }
             else
             {

@@ -382,6 +382,21 @@ test('a Pull connection hides linking, and on a holder shows Limits with the lin
     assert.equal(saved.LinkMaxStreams, 2);
 });
 
+test('Transcode for links is off until it is turned on, shows only while linking is allowed, and is saved', async function () {
+    var opened = await openPage();
+    var loft = await openEditor(opened, 'Loft');
+    var transcode = field(loft, 'Transcode for links');
+    assert.equal(transcode.checked, false);
+    assert.equal(hiddenUp(transcode), true);
+    type(field(loft, 'Allow linking'), true);
+    assert.equal(hiddenUp(transcode), false);
+    type(transcode, true);
+    button(loft, 'Save').click();
+    await settle(30);
+    var saved = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'loft'; });
+    assert.deepEqual([saved.AllowLinking, saved.LinkTranscoding], [true, true]);
+});
+
 test('Allow linking shows Honor remote bitrate limits and Limits while it is on, and hides them while it is off', async function () {
     var opened = await openPage();
     var loft = await openEditor(opened, 'Loft');

@@ -132,6 +132,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Link | A `.strm` Zooid wrote for a source file. A `.strm` a user made is never a link | | Shortcut, stub, pointer |
 | Linking server | The server that holds the link | | Client, consumer |
 | Allow linking | The source's switch that lets a server link its files | | Sharing |
+| Transcode for links | The source's switch that has it transcode for a linking server's viewers and send the result | `LinkTranscoding` | Remote transcoding, offload |
 | Compatibility mode | Plays links for clients that send no token, matched to a signed-in play by its play session. **Disabled** or **Enabled** on a source's connection, and **Disabled**, **Cached only**, or **Enabled** on the linking server | `LinkCompatibility`, `LinkCompatibilityMode` | Legacy mode, unsigned mode, tokenless |
 | Link cache | Local copies of links that were played | `LinkCache` | Cache, buffer |
 | Cached link | A link whose file is in the link cache | `Cached` | Downloaded link, local link |

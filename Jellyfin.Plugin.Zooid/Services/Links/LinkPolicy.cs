@@ -47,6 +47,21 @@ public sealed class LinkPolicy
     }
 
     /// <summary>
+    /// Whether this server transcodes its files for a connection's links. The connection must allow it, and its Plays as user, when
+    /// it has one, must be allowed to transcode video.
+    /// </summary>
+    /// <param name="peer">The calling connection's entry here.</param>
+    /// <returns><c>true</c> when it transcodes.</returns>
+    public bool Transcodes(SourceServer peer)
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        return peer.OffersLinks
+            && peer.LinkTranscoding
+            && (_catalog.PlaysAsId(peer) is not { } userId
+                || _userManager.GetUserById(userId)?.HasPermission(PermissionKind.EnableVideoPlaybackTranscoding) == true);
+    }
+
+    /// <summary>
     /// Decides on one stream. A probe has no viewer, so it is not counted and needs no play right.
     /// </summary>
     /// <param name="peer">The calling connection's entry here.</param>

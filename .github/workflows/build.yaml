@@ -1,30 +1,31 @@
 name: '🏗️ Build Plugin'
 
-# Builds the plugin zip on every change to main and unstable, and on pull requests to them. Stolon comes from the
-# organization's GitHub Packages feed, which the run's own token reads.
+# Compiles the plugin and packs its zip on every push to any branch, on pull requests, and by hand from the Actions tab.
+# The zip is on the run's page under Artifacts for 30 days. It needs no secret, so it runs the same in a fork.
 
 on:
   push:
     branches:
-      - main
-      - unstable
+      - '**'
     paths-ignore:
       - '**/*.md'
   pull_request:
-    branches:
-      - main
-      - unstable
     paths-ignore:
       - '**/*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: read
+
+# A newer push to a branch replaces the build of the one before it.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -34,10 +35,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Pack Stolon
+        uses: ./.github/actions/stolon
+
       - name: Build
-        env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x build.sh
           ./build.sh
@@ -47,4 +53,5 @@ jobs:
         with:
           name: build-artifact
           path: dist/*
+          if-no-files-found: error
           retention-days: 30

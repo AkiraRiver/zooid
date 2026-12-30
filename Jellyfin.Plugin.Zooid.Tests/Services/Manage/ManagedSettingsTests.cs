@@ -80,11 +80,11 @@ public sealed class ManagedSettingsTests
     {
         var config = Config();
 
-        var copy = Apply(config, ThirdId, Edit(e => { e.AllowLinking = true; e.LinkCompatibility = true; }))!;
+        var copy = Apply(config, ThirdId, Edit(e => { e.AllowLinking = true; e.LinkCompatibility = true; e.LinkTranscoding = true; }))!;
 
         var third = copy.Servers.Single(s => s.PeerId == ThirdId);
         Assert.Equal(("Renamed", ServerMode.Sync, "http://renamed:8096"), (third.Name, third.Mode, third.Url));
-        Assert.Equal((true, true), (third.AllowLinking, third.LinkCompatibility));
+        Assert.Equal((true, true, true), (third.AllowLinking, third.LinkCompatibility, third.LinkTranscoding));
         Assert.Equal(new[] { ManagerId, ThirdId, OtherId }, copy.Servers.Select(s => s.PeerId));
         Assert.Equal("third", config.Servers[2].Name);
     }

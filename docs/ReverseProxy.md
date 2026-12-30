@@ -3,7 +3,7 @@
 Zooid runs inside Jellyfin, so a proxy that serves Jellyfin well mostly serves Zooid too. Servers sign each call and each answer, though, so the proxy must pass Zooid's calls through unchanged. This page lists what that takes.
 
 !!! info "Links never go through the proxy"
-    A linked file's `.strm` points at Jellyfin's own loopback address, such as `http://127.0.0.1:8096/zooid/link/...`. Jellyfin reads it directly, and the link route refuses any request that came through a proxy. Nothing on this page applies to it.
+    A linked file's `.strm` points at Jellyfin's own loopback address, such as `http://127.0.0.1:8096/zooid/videos/...`. Jellyfin reads it directly, and the link route refuses any request that came through a proxy. Nothing on this page applies to it.
 
 ## What the Proxy Must Keep
 
@@ -25,7 +25,7 @@ Each signed call covers its method, path, query, `Range` header, and body. Each 
 | HTTPS | On, for any public address | Zooid refuses plain `http://` to a public address. Plain HTTP works only inside a private network, with **Allow private network address** on |
 | Request body size | At least 16 MB | A signed body may be up to 16 MB, such as a large batch of changes |
 | Read timeout | At least 5 minutes | A slow answer may take up to 5 minutes before the caller gives up |
-| Buffering of answers | Off for `/zooid/content/file/`, `/zooid/content/companion/`, `/zooid/peer/stream/`, and `/zooid/depot/file/` | These stream whole files. Buffering delays playback and fills the proxy's disk |
+| Buffering of answers | Off for `/zooid/content/file/`, `/zooid/content/companion/`, `/zooid/peer/stream/`, `/zooid/peer/videos/`, and `/zooid/depot/file/` | These stream whole files. Buffering delays playback and fills the proxy's disk |
 | Range requests | Passed through | Players seek with ranges, and downloads resume with them |
 | Caching | Off for `/zooid/` | Every answer is signed for one call only, so a cached answer never fits another |
 

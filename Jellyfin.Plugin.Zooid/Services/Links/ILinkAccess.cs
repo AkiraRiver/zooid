@@ -37,4 +37,12 @@ public interface ILinkAccess
     /// <param name="serverKey">The key of the server entry.</param>
     /// <returns><c>true</c> when the server allows it.</returns>
     bool AllowsCompatibility(string serverKey) => false;
+
+    /// <summary>
+    /// Whether a server's last answer said it transcodes its files for this server's links. A server that has not
+    /// allowed a play yet does not.
+    /// </summary>
+    /// <param name="serverKey">The key of the server entry.</param>
+    /// <returns><c>true</c> when the server transcodes.</returns>
+    bool AllowsTranscoding(string serverKey) => false;
 }

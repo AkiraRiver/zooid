@@ -187,6 +187,30 @@ public sealed class LinkAccessTests
     }
 
     /// <summary>
+    /// A server transcodes only after an allowed answer said so, and a refusal leaves its last word.
+    /// True: a play is handed to a source's transcode only while that source offers it.
+    /// False: every transcoded play would ask a source that never offered it first.
+    /// </summary>
+    [Fact]
+    public async Task AllowsTranscoding_FollowsTheLastAllowedAnswer()
+    {
+        var answer = new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000, Transcoding = true };
+        using var handler = new StubHandler(_ => Json(answer));
+        var access = Access(new LinkStubClientFactory(handler), new LinkHealth(), Server("a"));
+        var before = access.AllowsTranscoding("a");
+
+        await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+        var allowed = access.AllowsTranscoding("A");
+        answer = new LinkStreamCheckResponse { Allowed = false };
+        await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+        var afterRefusal = access.AllowsTranscoding("a");
+        answer = new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000 };
+        await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+
+        Assert.Equal((false, true, true, false), (before, allowed, afterRefusal, access.AllowsTranscoding("a")));
+    }
+
+    /// <summary>
     /// A download is asked for with the download flag, and is allowed only when the source says it checked the download.
     /// True: a source that ignores the flag cannot let a user download.
     /// False: a user barred from downloading on the source could download through a link.

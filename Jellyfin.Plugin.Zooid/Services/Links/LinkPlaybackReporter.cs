@@ -120,8 +120,8 @@ public sealed class LinkPlaybackReporter : BackgroundService
             || (ex is HttpRequestException http && (http.StatusCode is null || (int)http.StatusCode >= 500));
 
     /// <summary>
-    /// How playback of a link shows on the source. The source only sends the file as it is and any transcode
-    /// runs on the linking server, so the source shows direct play or direct stream.
+    /// How playback of a link shows on the source, which is direct play or direct stream. The source's own
+    /// transcode, when it runs one, belongs to no session there.
     /// </summary>
     /// <param name="method">How the viewer here plays it.</param>
     /// <returns>DirectPlay, or DirectStream for anything else.</returns>

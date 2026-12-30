@@ -82,7 +82,10 @@ public class ApiDocsTests
                 {
                     foreach (var name in verb.HttpMethods.Where(m => m != "HEAD"))
                     {
-                        var path = "/" + (string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template);
+                        // A template that starts with a slash stands alone, without the controller's prefix.
+                        var path = verb.Template?.StartsWith('/') == true
+                            ? verb.Template
+                            : "/" + (string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template);
                         found.Add(name + " " + Normalize(path));
                     }
                 }

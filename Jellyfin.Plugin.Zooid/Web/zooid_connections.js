@@ -1178,6 +1178,8 @@ export default function (view) {
             options: [{ value: 'Disabled', text: tr('Disabled') }, { value: 'Enabled', text: tr('OptionEnabled') }],
             value: server.LinkCompatibility === true ? 'Enabled' : 'Disabled'
         });
+        var transcoding = zooidModule.createCheckboxField({ label: tr('LabelTranscodeForLinks'), help: tr('HelpLinkTranscoding'), checked: server.LinkTranscoding === true });
+        linkOnly.appendChild(transcoding.element);
         linkOnly.appendChild(honor.element);
         linkOnly.appendChild(compatibility.element);
         [maxStreams, speed, scheduled].forEach(function (f) { limits.appendChild(f.element); });
@@ -1401,6 +1403,7 @@ export default function (view) {
                     LinkMaxStreams: count(maxStreams),
                     LinkHonorBitrateLimit: honor.getValue(),
                     LinkCompatibility: compatibility.getValue() === 'Enabled',
+                    LinkTranscoding: transcoding.getValue(),
                     LinkStreamSpeedMbps: count(speed),
                     LinkScheduledStreamSpeedMbps: count(scheduled),
                     Url: url.getValue().trim(),
