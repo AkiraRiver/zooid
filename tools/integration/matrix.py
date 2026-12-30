@@ -247,8 +247,8 @@ def quiet(apis, members, timeout=120):
         """Returns whether every member has no hint waiting, sent, or gathering, other than a held removal."""
         return all(not it.hints(apis[n])["Outbound"] and not it.hints(apis[n])["Inbound"]
                    and all(g.get("ItemType") == "Removed" for g in it.hints(apis[n]).get("Gathering") or []) for n in members)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         try:
             if empty():
                 return True
@@ -270,13 +270,13 @@ def sync_pass(apis, names):
 
 def rescan(api, check, message, timeout=180):
     """Scans a library until it shows what is on disk."""
-    deadline = time.time() + timeout
+    deadline = time.monotonic() + timeout
     next_kick = 0
-    while time.time() < deadline:
-        if time.time() >= next_kick:
+    while time.monotonic() < deadline:
+        if time.monotonic() >= next_kick:
             it.wait_scans_idle(api)
             api.post("/Library/Refresh", None, expect=204)
-            next_kick = time.time() + 25
+            next_kick = time.monotonic() + 25
         time.sleep(3)
         try:
             if check():
@@ -315,8 +315,8 @@ def stays_quiet(apis, members, label, watch=15):
     """Expects every hint queue to drain and then nothing new to be raised: a change that came to rest must not start another one anywhere in the pool."""
     expect(quiet(apis, members), f"{label}: every hint queue drained")
     raised = {}
-    deadline = time.time() + watch
-    while time.time() < deadline:
+    deadline = time.monotonic() + watch
+    while time.monotonic() < deadline:
         for n in members:
             overview = it.hints(apis[n])
             for side in ("Outbound", "Inbound"):
@@ -378,9 +378,9 @@ def check(apis, creds, node, tag, storage, stage, final):
     origin_items = {os.path.splitext(os.path.basename(i["Path"]))[0]: i for i in items(apis[ORIGIN], tag)}
     # A sync run asks Jellyfin to refresh the folders it changed, which Jellyfin does after its own delay.
     wait = 180
-    deadline = time.time() + wait
+    deadline = time.monotonic() + wait
     local_items = {}
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
         local_items = {os.path.splitext(os.path.basename(i["Path"]))[0]: i for i in items(api, tag)}
         if all(os.path.splitext(os.path.basename(p))[0] in local_items for p in want if p in have) and (not final or len(local_items) == len(want)):
             break

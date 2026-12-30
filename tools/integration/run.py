@@ -185,8 +185,8 @@ class Api:
 
     def wait_ready(self, timeout=240):
         """Waits until the server answers its public info route."""
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             try:
                 status, info = self.call("GET", "/System/Info/Public")
                 if status == 200 and info:
@@ -408,15 +408,15 @@ def connect_pool(creds, apis, names):
 
 def wait_items(api, item_type, count, timeout=180):
     """Waits for a library to list the expected items, kicking a fresh scan if the first one was skipped."""
-    deadline = time.time() + timeout
-    next_kick = time.time() + 30
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    next_kick = time.monotonic() + 30
+    while time.monotonic() < deadline:
         result = api.get(f"/Items?IncludeItemTypes={item_type}&Recursive=true")
         if result.get("TotalRecordCount", 0) >= count:
             return
-        if time.time() > next_kick:
+        if time.monotonic() > next_kick:
             api.post("/Library/Refresh", None, expect=204)
-            next_kick = time.time() + 30
+            next_kick = time.monotonic() + 30
         time.sleep(2)
     raise AssertionError(f"{api.name}: library did not reach {count} items of type {item_type}")
 
@@ -574,8 +574,8 @@ def run_task(api, key, timeout=300):
     tasks = api.get("/ScheduledTasks")
     task = next(t for t in tasks if t["Key"] == key)
     api.post(f"/ScheduledTasks/Running/{task['Id']}", expect=204)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         time.sleep(1)
         state = api.get(f"/ScheduledTasks/{task['Id']}")
         if state["State"] == "Idle":
@@ -743,8 +743,8 @@ def hints(api):
 
 def wait_until(check, timeout, message):
     """Polls a condition for up to timeout seconds and records it as one expectation."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         try:
             if check():
                 expect(True, message)
@@ -1620,9 +1620,9 @@ def in_local(*args):
 
 def wait_scans_idle(api, timeout=300):
     """Waits until the server is not scanning its libraries, so a scenario does not start on top of the last one's clean up."""
-    deadline = time.time() + timeout
+    deadline = time.monotonic() + timeout
     quiet = 0
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
         # A second refresh cancels the first and starts over, so one idle answer may fall between the two.
         idle = all(t.get("State") == "Idle" for t in api.get("/ScheduledTasks") if t.get("Key") in ("RefreshLibrary", "ZooidUpdateTables", "ZooidDownloadContent"))
         quiet = quiet + 1 if idle else 0
@@ -2346,9 +2346,9 @@ def scenario_link_speed(creds, apis):
 
     def timed(api, path):
         """Times a GET and returns the status, the body, and the seconds taken."""
-        started = time.time()
+        started = time.monotonic()
         status, _, body = http(api, "GET", path, timeout=180)
-        return status, body, time.time() - started
+        return status, body, time.monotonic() - started
 
     try:
         wait_scans_idle(local)
@@ -2948,9 +2948,9 @@ def scenario_link_source_down(creds, apis):
     try:
         other = find_item(film.local, "Movie", "Only B")
         run(["docker", "stop", "zooid-it-source-a"])
-        started = time.time()
+        started = time.monotonic()
         status, body = film.play_info()
-        took = time.time() - started
+        took = time.monotonic() - started
         expect(status == 403 and b"could not be reached" in body.lower(), f"PlaybackInfo on a link names the unreachable source ({status})")
         expect(took < 40, f"the refusal comes within the check's timeout ({took:.0f}s)")
         if other:
@@ -3227,10 +3227,10 @@ def scenario_link_fallback(creds, apis):
         expect(status == 200 and body == original, f"a stream begun on source-a finishes from source-b, byte for byte ({status}, {len(body)} of {len(original)})")
 
         # source-a down before play: PlaybackInfo picks source-b straight away.
-        started = time.time()
+        started = time.monotonic()
         status, body = film.play_info()
         expect(status == 200, f"PlaybackInfo falls back to source-b while source-a is down ({status} {body[:200]!r})")
-        expect(time.time() - started < 40, "the fallback answers within the check's timeout")
+        expect(time.monotonic() - started < 40, "the fallback answers within the check's timeout")
         status, _, body = http(film.local, "GET", path, timeout=120)
         expect(status == 200 and body == original, f"the fallback streams the same bytes ({status})")
         logs = run(["docker", "logs", "--since", since, "zooid-it-local"], capture=True, check=False)
@@ -3571,10 +3571,10 @@ def scenario_chaos_storm(creds, apis):
     try:
         film.play_info()
         data = film.original()
-        started = time.time()
+        started = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(25) as pool:
             infos = list(pool.map(lambda _: film.local.call("POST", f"/Items/{film.item['Id']}/PlaybackInfo?userId={film.lu}", {}, raw=True)[0], range(50)))
-        expect(infos.count(200) == 50, f"fifty PlaybackInfo calls at once all answer ({sorted(set(infos))}, {time.time() - started:.1f}s)")
+        expect(infos.count(200) == 50, f"fifty PlaybackInfo calls at once all answer ({sorted(set(infos))}, {time.monotonic() - started:.1f}s)")
         path = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
         random_ranges = []
         rng = __import__("random").Random(7)
@@ -3582,11 +3582,11 @@ def scenario_chaos_storm(creds, apis):
             start = rng.randrange(0, len(data) - 1)
             end = min(len(data) - 1, start + rng.randrange(1, 65536))
             random_ranges.append((start, end))
-        started = time.time()
+        started = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(32) as pool:
             results = list(pool.map(lambda r: http(film.local, "GET", path, {"Range": f"bytes={r[0]}-{r[1]}"}), random_ranges))
         wrong = [r for r, (status, _, body) in zip(random_ranges, results) if status != 206 or body != data[r[0]:r[1] + 1]]
-        expect(not wrong, f"two hundred random ranges at once are all the source's bytes ({len(wrong)} wrong, {time.time() - started:.1f}s)")
+        expect(not wrong, f"two hundred random ranges at once are all the source's bytes ({len(wrong)} wrong, {time.monotonic() - started:.1f}s)")
         expect(healthy(film.local) and not plugin_errors("zooid-it-local", since), "local logged no unhandled error under the storm")
     finally:
         film.teardown()
@@ -3664,10 +3664,10 @@ def scenario_chaos_scale(creds, apis):
         # A film held as a full copy, so this measures ordinary playback rather than a link.
         other = next(i for i in local.get("/Items?IncludeItemTypes=Movie,Episode&Recursive=true&Fields=Path")["Items"]
                      if not (i.get("Path") or "").endswith(".strm"))
-        started = time.time()
+        started = time.monotonic()
         for _ in range(samples):
             local.call("POST", f"/Items/{other['Id']}/PlaybackInfo?userId={lu}", {}, raw=True)
-        return (time.time() - started) * 1000 / samples
+        return (time.monotonic() - started) * 1000 / samples
 
     try:
         a.post("/Library/Refresh", None, expect=204)
@@ -3678,12 +3678,12 @@ def scenario_chaos_scale(creds, apis):
         set_linking(a, "local", True)
         configure_local(creds, local, ["source-a"], FullScanIntervalHours=0, MissingContentAction="Keep")
         set_storage(local, "source-a", "Movies", "Link")
-        started = time.time()
+        started = time.monotonic()
         run_task(local, "ZooidUpdateTables", timeout=900)
-        refreshed = time.time() - started
-        started = time.time()
+        refreshed = time.monotonic() - started
+        started = time.monotonic()
         run_task(local, "ZooidDownloadContent", timeout=900)
-        synced = time.time() - started
+        synced = time.monotonic() - started
         written = sum(os.path.exists(os.path.join(STATE, "media", "local", "Movies", t, f"{t}.strm")) for t in titles)
         expect(written == count, f"all {count} links are written ({written}; refresh {refreshed:.0f}s, sync {synced:.0f}s)")
         expect(synced < 120, f"writing {count} links takes under two minutes ({synced:.0f}s)")
@@ -4392,8 +4392,8 @@ def expect(condition, message):
 def run_scenarios(creds, apis):
     """Runs every scenario, or only those whose title contains one of the words given after the command."""
     if sys.platform == "darwin":
-        # A Mac that sleeps stops the pool's clock while the waits here run on, so it is kept awake until this ends.
-        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+        # The waits here pause with the pool while a Mac sleeps, but a sleeping Mac also drops connections, so it is kept awake until this ends.
+        subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())])
     POOL_APIS.clear()
     POOL_APIS.update(apis)
     # Every scenario starts on a pool whose servers are all connected, the way setup left it.
