@@ -57,6 +57,7 @@
     <JellyfinString Include="Disconnect" />
     <JellyfinString Include="Download" />
     <JellyfinString Include="DownloadManager" />
+    <JellyfinString Include="Favorite" />
     <JellyfinString Include="File" />
     <JellyfinString Include="General" />
     <JellyfinString Include="Genres" />
@@ -83,6 +84,7 @@
     <JellyfinString Include="LabelSource" />
     <JellyfinString Include="LabelTagline" />
     <JellyfinString Include="LabelType" />
+    <JellyfinString Include="LabelUser" />
     <JellyfinString Include="LabelYear" />
     <JellyfinString Include="Live" />
     <JellyfinString Include="Name" />
@@ -113,6 +115,7 @@
     <JellyfinString Include="Tags" />
     <JellyfinString Include="TasksLibraryCategory" Source="server" />
     <JellyfinString Include="Unknown" />
+    <JellyfinString Include="Watched" />
     <JellyfinString Include="Whitelist" />
     <JellyfinString Include="Yes" />
   </ItemGroup>

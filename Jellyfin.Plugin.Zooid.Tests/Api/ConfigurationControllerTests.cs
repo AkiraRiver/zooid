@@ -134,7 +134,7 @@ public sealed class ConfigurationControllerTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("Everything")]
-    [InlineData("History")]
+    [InlineData("Playlists")]
     [InlineData("Content ")]
     [InlineData("")]
     [InlineData(null)]

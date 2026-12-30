@@ -186,7 +186,7 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
         };
 
         // One tool per sync type, each its own page and script.
-        foreach (var type in new[] { "content", "metadata", "people" })
+        foreach (var type in new[] { "content", "metadata", "people", "history" })
         {
             yield return new PluginPageInfo
             {

@@ -13,7 +13,7 @@ public static class SyncSchema
     /// <summary>
     /// The schema version. Raise it when the schema changes.
     /// </summary>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     /// <summary>
     /// The oldest schema version whose code can still use a database at <see cref="CurrentSchemaVersion"/>, written into the database so an older build can tell.
@@ -35,6 +35,25 @@ public static class SyncSchema
         CreateStatisticsTables(connection);
         CreateMediaSegmentTable(connection);
         CreateFileTables(connection);
+        CreateHistoryTables(connection);
+    }
+
+    /// <summary>
+    /// Brings an older database to this schema by adding the tables it lacks, which keeps every row it holds.
+    /// </summary>
+    /// <param name="connection">The open database.</param>
+    /// <param name="stored">The version it is at.</param>
+    /// <returns><c>false</c> for a version too old to bring forward.</returns>
+    public static bool Migrate(SqliteConnection connection, int stored)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (stored < 2)
+        {
+            return false;
+        }
+
+        CreateHistoryTables(connection);
+        return true;
     }
 
     /// <summary>
@@ -359,6 +378,52 @@ public static class SyncSchema
                 LocalRoot TEXT NOT NULL,
                 TitleFolder TEXT NOT NULL,
                 PRIMARY KEY(LocalRoot, TitleFolder)
+            );";
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Creates the history tables. HistoryChanges numbers the changes to each synced user's files, HistoryItems holds what each match
+    /// last agreed on, and HistoryProgress holds how far each match has read.
+    /// </summary>
+    private static void CreateHistoryTables(SqliteConnection connection)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = @"
+            CREATE TABLE IF NOT EXISTS HistoryChanges (
+                Number INTEGER PRIMARY KEY AUTOINCREMENT,
+                UserId TEXT NOT NULL,
+                ItemId TEXT NOT NULL,
+                ChangedAt INTEGER NOT NULL,
+                Origin TEXT NOT NULL DEFAULT '',
+                UNIQUE(UserId, ItemId)
+            );
+
+            CREATE TABLE IF NOT EXISTS HistoryItems (
+                ServerKey TEXT NOT NULL,
+                SourceUserId TEXT NOT NULL,
+                LocalUserId TEXT NOT NULL,
+                LocalItemId TEXT NOT NULL,
+                SourceItemId TEXT NOT NULL,
+                Name TEXT NOT NULL,
+                Played INTEGER NOT NULL,
+                PlayCount INTEGER NOT NULL,
+                PositionTicks INTEGER NOT NULL,
+                LastPlayed INTEGER,
+                Favorite INTEGER,
+                SyncedAt INTEGER NOT NULL,
+                PRIMARY KEY(ServerKey, SourceUserId, LocalUserId, LocalItemId)
+            );
+            CREATE INDEX IF NOT EXISTS IX_HistoryItems_Source ON HistoryItems(ServerKey, SourceUserId, LocalUserId, SourceItemId);
+            CREATE INDEX IF NOT EXISTS IX_HistoryItems_SyncedAt ON HistoryItems(SyncedAt);
+
+            CREATE TABLE IF NOT EXISTS HistoryProgress (
+                ServerKey TEXT NOT NULL,
+                SourceUserId TEXT NOT NULL,
+                LocalUserId TEXT NOT NULL,
+                SourceChange INTEGER NOT NULL,
+                LocalChange INTEGER NOT NULL,
+                PRIMARY KEY(ServerKey, SourceUserId, LocalUserId)
             );";
         cmd.ExecuteNonQuery();
     }

@@ -525,6 +525,7 @@ def reset_entry(creds, me, entry, mode, maps):
         "AllowLinking": False, "LinkMaxStreams": 0, "LinkTakeMaxStreams": 0,
         "LinkHonorBitrateLimit": False, "LinkStreamSpeedMbps": 0, "LinkScheduledStreamSpeedMbps": 0,
         "PlaysAsUserId": "", "ReaderRating": "Medium", "SyncContent": True, "SyncMetadata": True, "SyncPeople": True,
+        "HistoryUserIds": [], "HistoryMatches": [],
     })
 
 
@@ -542,7 +543,7 @@ def configure_server(creds, api, local, order, modes=None, **flags):
         reset_entry(creds, local, entry, mode, n in order and mode in ("Pull", "Sync"))
     config["Servers"] = [by_name[n] for n in order] + [s for s in entries if name_of(creds, s) not in order]
     config.update({
-        "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False,
+        "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False, "EnableHistorySync": False, "HistorySyncFavorites": False,
         # Changes are sent once an object has gone untouched this long. The pool keeps it short.
         "HintDebounceSeconds": 5,
         "PlaysAsUserId": creds["servers"][local]["userId"],
@@ -4209,7 +4210,102 @@ def scenario_content_version_rule(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
 
 
+def scenario_history(creds, apis):
+    """A user source-a offers and local matches keeps one history on both servers, live and by the task, while every other user stays private and untouched."""
+    local, a = apis["local"], apis["source-a"]
+    made = []
+
+    def user(api, name):
+        """Adds a user and returns its id."""
+        user_id = api.post("/Users/New", {"Name": f"{name}-{tag}", "Password": uuid.uuid4().hex}, expect=200)[1]["Id"]
+        made.append((api, user_id))
+        return user_id
+
+    def mark(api, user_id, item, **data):
+        """Sets a user's data for an item."""
+        api.post(f"/UserItems/{item}/UserData?userId={user_id}", data, expect=200)
+
+    def sync_fails():
+        """Runs the history task, which ends as failed while a match cannot sync."""
+        try:
+            run_task(local, "ZooidHistory")
+            expect(False, "the task shows as failed while a match cannot sync")
+        except AssertionError as ex:
+            expect("History could not be synced" in str(ex), "the task shows as failed while a match cannot sync")
+
+    def matched(user_id, name, to):
+        """Returns one match of a user on source-a with one here."""
+        return {"SourceUserId": user_id, "SourceUserName": name, "LocalUserId": to}
+
+    tag = uuid.uuid4().hex[:6]
+    try:
+        configure_local(creds, local, ["source-a"], EnableHistorySync=True)
+        configure_server(creds, a, "source-a", [], EnableHistorySync=True)
+        run_task(local, "ZooidUpdateTables")
+        run_task(local, "ZooidDownloadContent")
+        wait_scans_idle(local)
+        theirs = {i["Path"]: i for i in a.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"]}
+        mine = {i["Path"]: i for i in local.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"]}
+        shared = sorted(set(theirs) & set(mine))
+        assert len(shared) >= 2, f"history needs two films on both servers, found {len(shared)}"
+        (one_a, one_l), (two_a, two_l) = ((theirs[p]["Id"], mine[p]["Id"]) for p in shared[:2])
+        alice, private = user(a, "alice"), user(a, "private")
+        bob, other = user(local, "bob"), user(local, "other")
+        peer = creds["servers"]["source-a"]["zooidId"]
+
+        expect(local.get(f"/Zooid/Sync/History/Users/{peer}") == [], "nobody is offered until an admin offers them")
+        set_entry(a, "local", HistoryUserIds=[alice])
+        offered = local.get(f"/Zooid/Sync/History/Users/{peer}")
+        expect([u["Name"] for u in offered] == [f"alice-{tag}"], f"local sees only the offered user ({offered})")
+
+        # History from before the match, on both sides, and on a user nobody picked.
+        mark(a, alice, one_a, Played=True, PlayCount=1, LastPlayedDate="2026-01-02T03:04:05Z")
+        mark(local, bob, two_l, PlaybackPositionTicks=7000000, Played=False)
+        mark(a, private, two_a, Played=True, PlayCount=3)
+        set_entry(local, "source-a", HistoryMatches=[matched(alice, "alice", bob)])
+        run_task(local, "ZooidHistory")
+        expect(user_data(local, bob, one_l)["Played"], "the first sync brings a watched film here")
+        expect(user_data(a, alice, two_a)["PlaybackPositionTicks"] == 7000000, "and the resume position there")
+        expect(not user_data(a, private, one_a)["Played"] and not user_data(local, other, one_l)["Played"], "users nobody picked are untouched")
+
+        # Live, both ways, unwatching included.
+        assert user_data(local, bob, one_l)["Played"], "the live checks need the first sync"
+        mark(a, alice, one_a, Played=False, PlayCount=0, PlaybackPositionTicks=0)
+        wait_until(lambda: not user_data(local, bob, one_l)["Played"], 60, "a film marked unwatched there is unwatched here within a minute")
+        mark(local, bob, one_l, Played=True, PlayCount=4)
+        wait_until(lambda: user_data(a, alice, one_a)["Played"], 60, "a film watched here is watched there within a minute")
+        expect(user_data(a, alice, one_a)["PlayCount"] == 4, "with its play count")
+        mark(local, bob, one_l, Played=True, PlayCount=4, IsFavorite=True)
+        mark(local, bob, two_l, PlaybackPositionTicks=9000000, Played=False)
+        wait_until(lambda: user_data(a, alice, two_a)["PlaybackPositionTicks"] == 9000000, 60, "a later resume position arrives")
+        expect(not user_data(a, alice, one_a)["IsFavorite"], "a favorite stays here while favorites are not synced")
+        rows = local.get("/Zooid/Sync/History/Items?take=200")
+        expect(rows["TotalCount"] >= 2 and all(r["UserName"] == f"bob-{tag}" for r in rows["Items"]), f"the History page lists only the matched user ({rows['TotalCount']})")
+        expect(a.get("/Zooid/Sync/History/Items")["TotalCount"] == 0, "the offering server lists nothing about who was matched")
+
+        # A match with someone who is not offered, and an offer taken back.
+        set_entry(local, "source-a", HistoryMatches=[matched(private, "private", other)])
+        sync_fails()
+        expect(not user_data(local, other, two_l)["Played"], "a user who is not offered gives nothing, even by id")
+        expect(local.get("/Zooid/Sync/History/Status")["Errored"] == 1, "and the match shows as failed")
+        set_entry(local, "source-a", HistoryMatches=[matched(alice, "alice", bob)])
+        run_task(local, "ZooidHistory")
+        set_entry(a, "local", HistoryUserIds=[])
+        mark(a, alice, two_a, Played=True, PlayCount=1, PlaybackPositionTicks=0)
+        sync_fails()
+        expect(not user_data(local, bob, two_l)["Played"], "a user no longer offered stops syncing")
+
+        restart_container("local", local)
+        expect(entry_of(plugin_config(local), creds, "source-a")["HistoryMatches"][0]["LocalUserId"] == bob, "the match survives a restart")
+    finally:
+        for api, user_id in made:
+            api.call("DELETE", f"/Users/{user_id}")
+        reset_connections(creds, a, "source-a")
+        configure_local(creds, local, ["source-a", "source-b"])
+
+
 SCENARIOS = [
+    ("history: an offered and matched user syncs, and nobody else", scenario_history),
     ("content priority across two sources, movies and a show", scenario_content_priority),
     ("content: ranking another server first keeps the held copy", scenario_reorder_keeps_held),
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),

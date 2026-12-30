@@ -426,6 +426,21 @@ public class PluginConfiguration : BasePluginConfiguration
     public DateTime? LastPeopleSyncTime { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether history is synced for the users each connection offers and matches. Off, it answers no connection either.
+    /// </summary>
+    public bool EnableHistorySync { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether history sync carries favorites. Both servers need it on.
+    /// </summary>
+    public bool HistorySyncFavorites { get; set; }
+
+    /// <summary>
+    /// Gets or sets the time the last full History run ended.
+    /// </summary>
+    public DateTime? LastHistorySyncTime { get; set; }
+
+    /// <summary>
     /// Gets or sets how many items a Metadata or People scan builds at once, and how many item requests a Metadata scan sends to a server at once, clamped 1 to 16.
     /// A higher value ends a scan sooner and uses more CPU here and on the source.
     /// </summary>
@@ -536,6 +551,11 @@ public class PluginConfiguration : BasePluginConfiguration
 
         foreach (var server in Servers)
         {
+            server.HistoryUserIds = (server.HistoryUserIds ?? new List<string>()).Where(id => Guid.TryParse(id, out var guid) && guid != Guid.Empty)
+                .DistinctBy(Guid.Parse).ToList();
+            server.HistoryMatches = (server.HistoryMatches ?? new List<HistoryMatch>())
+                .Where(m => m is not null && Guid.TryParse(m.SourceUserId, out var source) && source != Guid.Empty && Guid.TryParse(m.LocalUserId, out var local) && local != Guid.Empty)
+                .DistinctBy(m => Guid.Parse(m.SourceUserId)).DistinctBy(m => Guid.Parse(m.LocalUserId)).ToList();
             server.LinkMaxStreams = Math.Clamp(server.LinkMaxStreams, 0, 1000);
             server.LinkTakeMaxStreams = Math.Clamp(server.LinkTakeMaxStreams, 0, 1000);
             server.LinkStreamSpeedMbps = Math.Clamp(server.LinkStreamSpeedMbps, 0, 100_000);

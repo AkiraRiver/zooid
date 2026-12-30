@@ -177,4 +177,24 @@ public sealed class ManagedSettingsTests
         var mapping = Assert.Single(checkedMappings.Servers.Single(s => s.PeerId == OtherId).LibraryMappings);
         Assert.Equal(("a", Jellyfin.Plugin.Zooid.Models.ContentSync.StorageMode.Link), (mapping.SourceLibraryId, mapping.StorageMode));
     }
+
+    /// <summary>
+    /// A manager reads connections without their history users, and its edits leave those users as they are.
+    /// True: whose history is synced stays between the two servers of a connection.
+    /// False: a manager would learn user IDs and names, or an edit would stop a user's sync.
+    /// </summary>
+    [Fact]
+    public void ConnectionsOf_LeavesOutHistoryUsers()
+    {
+        var config = Config();
+        config.Servers[1].HistoryUserIds.Add(User);
+        config.Servers[1].HistoryMatches.Add(new HistoryMatch { SourceUserId = User, SourceUserName = "ana", LocalUserId = User });
+
+        Assert.All(ManagedSettings.ConnectionsOf(config), s => Assert.True(s.HistoryUserIds.Count + s.HistoryMatches.Count == 0));
+
+        var edited = Apply(config, OtherId, Edit())!.Servers.Single(s => s.PeerId == OtherId);
+        Assert.Equal("Renamed", edited.Name);
+        Assert.Equal(User, Assert.Single(edited.HistoryUserIds));
+        Assert.Equal("ana", Assert.Single(edited.HistoryMatches).SourceUserName);
+    }
 }

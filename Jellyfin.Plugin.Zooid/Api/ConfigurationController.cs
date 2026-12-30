@@ -174,7 +174,8 @@ public partial class ConfigurationController : ControllerBase
     {
         "ZooidUpdateTables", "ZooidDownloadContent",
         "ZooidRefreshMetadataTable", "ZooidMissingMetadata",
-        "ZooidRefreshPeopleTable", "ZooidMissingPeople"
+        "ZooidRefreshPeopleTable", "ZooidMissingPeople",
+        "ZooidHistory"
     };
 
     /// <summary>
@@ -212,14 +213,15 @@ public partial class ConfigurationController : ControllerBase
         {
             ["Content"] = services.GetRequiredService<ContentSyncTableManager>().Count(),
             ["Metadata"] = services.GetRequiredService<MetadataSyncTableManager>().Count(),
-            ["People"] = services.GetRequiredService<PeopleSyncTableManager>().Count()
+            ["People"] = services.GetRequiredService<PeopleSyncTableManager>().Count(),
+            ["History"] = services.GetRequiredService<Services.History.HistoryStore>().Counts().Total
         });
     }
 
     /// <summary>
     /// Empties one sync table, or with <c>All</c> deletes the whole sync database and creates it again.
     /// </summary>
-    /// <param name="table">Content, Metadata, People, or All.</param>
+    /// <param name="table">Content, Metadata, People, History, or All.</param>
     /// <returns>Whether the reset worked, or 404 for an unknown table.</returns>
     [HttpPost("Config/Tables/{table}/Reset")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -232,6 +234,7 @@ public partial class ConfigurationController : ControllerBase
             "CONTENT" => () => services.GetRequiredService<ContentSyncTableManager>().ResetTable(),
             "METADATA" => () => services.GetRequiredService<MetadataSyncTableManager>().ResetTable(),
             "PEOPLE" => () => services.GetRequiredService<PeopleSyncTableManager>().ResetTable(),
+            "HISTORY" => () => services.GetRequiredService<Services.History.HistoryStore>().Clear(),
             "ALL" => () =>
             {
                 _databaseProvider.Database.ResetDatabase();

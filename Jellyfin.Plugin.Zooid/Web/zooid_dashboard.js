@@ -11,7 +11,8 @@ import * as zooidModule from './configurationpage?name=zooid_shared.js';
 var SYNC_TYPES = [
     { enable: 'EnableContentSync', route: 'Sync/Content/Status', view: 'content', stats: 'Content', title: 'SyncTypeContent', icon: 'video_library' },
     { enable: 'EnableMetadataSync', route: 'Sync/Metadata/Status', view: 'metadata', stats: 'Metadata', title: 'LabelMetadata', icon: 'info' },
-    { enable: 'EnablePeopleSync', route: 'Sync/People/Status', view: 'people', stats: 'People', title: 'People', icon: 'recent_actors' }
+    { enable: 'EnablePeopleSync', route: 'Sync/People/Status', view: 'people', stats: 'People', title: 'People', icon: 'recent_actors' },
+    { enable: 'EnableHistorySync', route: 'Sync/History/Status', view: 'history', stats: 'History', title: 'LabelHistory', icon: 'history' }
 ];
 
 // EMPTY_CHART
@@ -27,7 +28,7 @@ var EMPTY_CHART = { sparkline: [0, 0], sparklineColor: 'gray' };
 // type [object]: The sync type, from SYNC_TYPES.
 // on [boolean]: Whether the sync type is on.
 // status [object]: What its status route answered, or null when it could not be read.
-// runs [object[]]: Its last scans from the Statistics route, oldest first, or nothing.
+// runs [object[]]: Its last scans from the Statistics route, or its last days for history, oldest first, or nothing.
 //
 // Output
 // [object]: The status card's options, with tool for the tool it opens.
@@ -272,7 +273,7 @@ export default function (view) {
                     return found ? found.Runs : null;
                 };
                 var handles = draw([connectionsCard(t, config, answers[4], {}), queueCard(t, answers[0])].concat(types.map(function (entry, i) {
-                    return syncTypeCard(t, entry.type, entry.on, answers[2][i], runsOf(entry.type.stats));
+                    return syncTypeCard(t, entry.type, entry.on, answers[2][i], (answers[2][i] && answers[2][i].Days) || runsOf(entry.type.stats));
                 })));
                 checkConnections(config, answers[4], handles && handles[0]);
                 timeline.setItems(activityItems(answers[3], made.shared));

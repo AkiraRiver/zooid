@@ -896,6 +896,94 @@ Every user of this server counts. An item is answered only when it is a file in 
 | `400` | The body has no `ItemIds`, or holds more than 2000 |
 | `403` | The request was not signed by a connection |
 
+## History Routes
+
+A connection syncs the history of offered users through these routes. They are signed, and answer only an accepted connection that is on. A user is answered for only while history sync is on here and the user is offered to that connection. Every read and write is held to files in the libraries offered to it. The answers are signed. See [History](History.md).
+
+### GET /zooid/peer/history/users
+
+Lists the users offered to the caller, by name. The connection editor calls it. The list is empty while history sync is off here.
+
+```json
+[ { "Id": "5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e", "Name": "Ana" } ]
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The offered users |
+| `403` | The request was not signed by a connection that is on |
+
+### POST /zooid/peer/history/items
+
+Reads one page of an offered user's history. With `Paths` it answers those files. With `Since` it answers what changed after that number. With neither it answers every file, from `StartIndex`.
+
+```json
+{ "UserId": "5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e", "Paths": null, "Since": 118, "StartIndex": 0 }
+```
+
+```json
+{
+  "Items": [
+    {
+      "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
+      "Path": "/media/Movies/Film A (2024)/Film A (2024).mkv",
+      "State": { "Played": true, "PlayCount": 2, "PositionTicks": 0, "LastPlayed": "2026-12-01T20:14:00Z", "Favorite": null },
+      "ChangedAt": "2026-12-01T20:14:02Z"
+    }
+  ],
+  "LastChange": 121,
+  "NextStartIndex": null,
+  "More": false
+}
+```
+
+A page holds at most 500 files. `LastChange` is the number to send as `Since` next time. `More` says that further changes follow, and `NextStartIndex` is where the next page of a full read starts. `ChangedAt` is null when no change was seen. `Favorite` is null while this server does not sync favorites.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The page |
+| `400` | The body is missing |
+| `403` | The request was not signed by a connection that is on |
+| `404` | The user is not offered to the caller |
+
+### POST /zooid/peer/history/apply
+
+Writes states for an offered user. Each is written only while the file still holds the `Expected` state, so a play that lands in between is never lost. `Current` is what the file holds afterwards, and is null for a file the caller may not reach.
+
+```json
+{
+  "UserId": "5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e",
+  "Items": [
+    {
+      "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
+      "Expected": { "Played": false, "PlayCount": 0, "PositionTicks": 0, "LastPlayed": null, "Favorite": null },
+      "Proposed": { "Played": true, "PlayCount": 1, "PositionTicks": 0, "LastPlayed": "2026-12-01T20:14:00Z", "Favorite": null },
+      "ChangedAt": "2026-12-01T20:14:02Z"
+    }
+  ]
+}
+```
+
+```json
+[ { "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "Applied": true, "Current": { "ItemId": "…", "Path": "…", "State": { }, "ChangedAt": "…" } } ]
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | One answer for each state |
+| `400` | The body is missing |
+| `403` | The request was not signed by a connection that is on |
+| `404` | The user is not offered to the caller |
+
+### POST /zooid/peer/history/changed
+
+Tells this server that something changed for a user the caller offers. It takes no body and names nobody. This server then reads the changes of its matches on that connection.
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Heard |
+| `403` | The request was not signed by a connection that is on |
+
 ## Depot Routes
 
 A connection reads a holder's pool cache through these routes. They are signed, and answer only an accepted connection that is on. Every server calls the holdings route on each of its connections in every **Sync content** run, so a play can find a holder. See [Depots](Depots.md).
@@ -1763,6 +1851,67 @@ Counts the People rows in each status. It carries the fields of `GET /zooid/sync
 | :--- | :--- |
 | `200` | The counts |
 
+#### GET /zooid/sync/history/items?search={text}&status={userid}&skip={n}&take={n}
+
+Lists a page of synced files for the History tool, the newest first. `status` is the ID of a user here, and any other value lists every matched user.
+
+```json
+{
+  "Items": [
+    {
+      "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
+      "Name": "Film A",
+      "UserName": "ana",
+      "SourceUserName": "Ana",
+      "ServerName": "source-a",
+      "Played": true,
+      "PlayCount": 2,
+      "PositionTicks": 0,
+      "LastPlayed": "2026-12-01T20:14:00Z",
+      "Favorite": null,
+      "SyncedAt": "2026-12-01T20:14:05Z"
+    }
+  ],
+  "TotalCount": 1,
+  "Skip": 0,
+  "Take": 50
+}
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | One page of files |
+
+#### GET /zooid/sync/history/status
+
+Counts the synced files and lists the matches. `Problem` says why a match failed, and is null when it did not. `Days` holds how many files synced on each of the last 14 days, oldest first.
+
+```json
+{
+  "Synced": 412,
+  "Watched": 398,
+  "InProgress": 6,
+  "Errored": 0,
+  "LastSyncTime": "2026-12-01T18:00:09Z",
+  "Matches": [ { "ServerId": "…", "ServerName": "source-a", "SourceUserName": "Ana", "UserName": "ana", "Problem": null } ],
+  "Days": [ { "Updated": 3 } ]
+}
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The counts and matches |
+
+#### GET /zooid/sync/history/users/{serverid}
+
+Lists the users a connection offers this server, asked from it live. The connection editor calls it.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The offered users, with `Id` and `Name` |
+| `404` | No connection has that server ID |
+| `502` | That server did not answer. The body holds the reason |
+
 ### Ignoring and Queueing Rows
 
 Content rows are named by `SourceItemIds`. Metadata and People rows are named by their row `Ids`.
@@ -2075,7 +2224,7 @@ Gives Zooid's newest activity log entries, newest first, for the Dashboard's rec
 
 #### POST /zooid/config/tasks/{taskkey}/run
 
-Starts one of the plugin's scheduled tasks right away. The sync type tools call it. `taskKey` is `ZooidUpdateTables`, `ZooidDownloadContent`, `ZooidRefreshMetadataTable`, `ZooidMissingMetadata`, `ZooidRefreshPeopleTable`, or `ZooidMissingPeople`.
+Starts one of the plugin's scheduled tasks right away. The sync type tools call it. `taskKey` is `ZooidUpdateTables`, `ZooidDownloadContent`, `ZooidRefreshMetadataTable`, `ZooidMissingMetadata`, `ZooidRefreshPeopleTable`, `ZooidMissingPeople`, or `ZooidHistory`.
 
 ```json
 { "Message": "…" }
@@ -2091,7 +2240,7 @@ Starts one of the plugin's scheduled tasks right away. The sync type tools call 
 Counts the rows each sync table holds, so **Troubleshooting** shows which tables a reset would empty.
 
 ```json
-{ "Content": 121, "Metadata": 340, "People": 85 }
+{ "Content": 121, "Metadata": 340, "People": 85, "History": 412 }
 ```
 
 | Status | Meaning |
@@ -2100,7 +2249,7 @@ Counts the rows each sync table holds, so **Troubleshooting** shows which tables
 
 #### POST /zooid/config/tables/{table}/reset
 
-Empties one sync table, or with `All` deletes the whole sync database and creates it again. `table` is `Content`, `Metadata`, `People`, or `All`, in any case. A reset never touches media.
+Empties one sync table, or with `All` deletes the whole sync database and creates it again. `table` is `Content`, `Metadata`, `People`, `History`, or `All`, in any case. A reset never touches media, or what users watched.
 
 ```json
 { "Success": true, "Message": "…" }

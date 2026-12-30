@@ -230,7 +230,7 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 | **Sync content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `ReadHoldingsTask` when the scan succeeded, then `SyncCollectionsTask` |
 | **Sync information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
 
-**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. **Fill pool cache** (`FillPoolTask`) runs daily at 6:00, while this server is a holder with content sync on, and fills up to **Files per run** and **Size per run (GB)** through `PoolRunBudget`. `ReadHoldingsTask` skips while a fill runs, since the fill read the holdings at its start. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/config/tasks/{taskkey}/run` starts a single step from a sync type's tool.
+**Sync history** (`SyncHistoryTask`) also runs every six hours, while history sync is on. **Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. **Fill pool cache** (`FillPoolTask`) runs daily at 6:00, while this server is a holder with content sync on, and fills up to **Files per run** and **Size per run (GB)** through `PoolRunBudget`. `ReadHoldingsTask` skips while a fill runs, since the fill read the holdings at its start. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/config/tasks/{taskkey}/run` starts a single step from a sync type's tool.
 
 The task bases live in `Tasks/Common/`.
 
@@ -416,8 +416,22 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | `PieceLists` | The piece list of each file this server serves or holds, by path, size, and time | `PieceListStore` |
 | `MovedUserData` | Each user's watch state for files whose title folder moved | `MovedUserDataStore` |
 | `HandDeletions` | Files and titles a user deleted here by hand | `HandDeletionStore` |
+| `HistoryChanges` | The last change to each file of each synced user, numbered in order | `HistoryStore` |
+| `HistoryItems` | The state each match last agreed on for each file | `HistoryStore` |
+| `HistoryProgress` | How far each match has read the changes on both sides | `HistoryStore` |
 
 The three sync table managers extend `SyncTableManagerBase`, and every other store extends `QueueStoreBase`. Both write under the database's one write lock, and neither opens the database until it is first used. Both read and bind column values through `SqlValues`, which stores every time as UTC round trip text.
+
+## History
+
+History sync lives in `Services/History/` and shares nothing with the sync tables or hints. The server that matched a user does all the work, and the server that offers the user only answers.
+
+* `HistoryOffer` answers a connection. It checks `HistoryUserIds` on every call, and reads items through `CatalogService.ReadRule`, so only files in offered libraries are named or written.
+* `HistorySync` runs a match. It reads the changes after the number in `HistoryProgress`, or everything on a full run, pairs files through `HistoryPaths`, and settles each pair through `HistoryMerge`.
+* `HistoryMerge` compares both states with the one last agreed on. It gives the same answer with the sides swapped, so two servers that both match a pair settle on one state.
+* A write to the other server carries the state that was read. When the file holds another state by then, nothing is written, the current state comes back, and the pair is merged again.
+* `HistoryWorker` listens to `UserDataSaved`, numbers each change to a synced user in `HistoryChanges`, and syncs the matches it touches. For an offered user it calls `POST /zooid/peer/history/changed`, which names nobody, and the other server reads what is new. `ApplyGuard` keeps its own writes from being heard as changes.
+* `ManagedSettings.ConnectionsOf` leaves both user lists out of what a manager reads.
 
 ## Config Pages
 
@@ -427,12 +441,13 @@ Each tool calls these routes through `apiRequest` or a table's `endpoint`.
 
 | Tool | Page | Calls |
 | :--- | :--- | :--- |
-| **Dashboard** | `zooid_dashboard.html` | `/zooid/sync/content/status`, `/zooid/sync/metadata/status`, `/zooid/sync/people/status`, `/zooid/hints`, `/zooid/hints/checkpeer`, `/zooid/statistics`, `/zooid/activity`, `/zooid/connections` |
+| **Dashboard** | `zooid_dashboard.html` | `/zooid/sync/content/status`, `/zooid/sync/metadata/status`, `/zooid/sync/people/status`, `/zooid/sync/history/status`, `/zooid/hints`, `/zooid/hints/checkpeer`, `/zooid/statistics`, `/zooid/activity`, `/zooid/connections` |
 | **Queue** | `zooid_queue.html` and `zooid_sync_queue.js` | `/zooid/hints`, `/zooid/hints/rows`, `/zooid/hints/run`, `/zooid/hints/unmatched`, `/zooid/hints/failed`, `/zooid/hints/failed/retry`, `/zooid/hints/outbound/{id}`, `/zooid/hints/inbound/{id}`, `/zooid/config/image` |
 | **Content** | `zooid_content.html` and `zooid_sync_content.js` | `/zooid/sync/content/items`, `/zooid/sync/content/status`, `/zooid/sync/content/pendingsize`, `/zooid/sync/content/items/retry`, `/zooid/sync/content/items/ignore`, `/zooid/sync/content/items/queue`, `/zooid/sync/content/items/promote`, `/zooid/sync/content/items/marksynced`, `/zooid/sync/content/items/delete`, `/zooid/hints/version`, `/zooid/config/tasks/{taskkey}/run`, `/zooid/config/image` |
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `/zooid/sync/metadata/items`, `/zooid/sync/metadata/items/{id}`, `/zooid/sync/metadata/items/queue`, `/zooid/sync/metadata/items/ignore`, `/zooid/sync/metadata/status`, `/zooid/hints/version`, `/zooid/config/tasks/{taskkey}/run`, `/zooid/config/image` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `/zooid/sync/people/items`, `/zooid/sync/people/items/{id}`, `/zooid/sync/people/items/queue`, `/zooid/sync/people/items/ignore`, `/zooid/sync/people/status`, `/zooid/hints/version`, `/zooid/config/tasks/{taskkey}/run`, `/zooid/config/image` |
-| **Connections** | `zooid_connections.html` | `/zooid/connections`, `/zooid/connections/rows`, `/zooid/connections/codes`, `/zooid/connections/codes/{codeid}`, `/zooid/connections/join`, `/zooid/connections/outgoing/{serverid}`, `/zooid/connections/outgoing/{serverid}/retry`, `/zooid/connections/pending/{kind}/{serverid}/accept`, `/zooid/connections/pending/{kind}/{serverid}/reject`, `/zooid/connections/pending/{kind}/{serverid}/ignore`, `/zooid/connections/introduce`, `/zooid/connections/{serverid}/disconnect`, `/zooid/connections/{serverid}/block`, `/zooid/config/sourcelibraries` |
+| **History** | `zooid_history.html` | `/zooid/sync/history/items`, `/zooid/sync/history/status`, `/zooid/config/tasks/{taskkey}/run` |
+| **Connections** | `zooid_connections.html` | `/zooid/sync/history/users/{serverid}`, `/zooid/connections`, `/zooid/connections/rows`, `/zooid/connections/codes`, `/zooid/connections/codes/{codeid}`, `/zooid/connections/join`, `/zooid/connections/outgoing/{serverid}`, `/zooid/connections/outgoing/{serverid}/retry`, `/zooid/connections/pending/{kind}/{serverid}/accept`, `/zooid/connections/pending/{kind}/{serverid}/reject`, `/zooid/connections/pending/{kind}/{serverid}/ignore`, `/zooid/connections/introduce`, `/zooid/connections/{serverid}/disconnect`, `/zooid/connections/{serverid}/block`, `/zooid/config/sourcelibraries` |
 | **Storage** | `zooid_storage.html` | `/zooid/sync/content/libraries`, `/zooid/sync/content/items`, `/zooid/config/sourcelibraries/items`, `/zooid/sync/content/items/unkeep`, `/zooid/cache/links`, `/zooid/cache/links/remove`, `/zooid/cache/pool`, `/zooid/cache/pool/titles`, `/zooid/config/image` |
 | **Statistics** | `zooid_statistics.html` | `/zooid/statistics`, `/zooid/cache/pool/space` |
 | **Settings** | `zooid_settings.html` | `/zooid/connections`, `/zooid/cache/links`, `/zooid/cache/links/clear` |

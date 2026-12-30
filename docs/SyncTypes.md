@@ -1,6 +1,6 @@
 # Sync Types
 
-Zooid syncs three types between connected servers, which are Content, Metadata, and People.
+Zooid syncs three types between connected servers, which are Content, Metadata, and People. It also keeps the history of chosen users in step, which has its own rules. See [History](History.md).
 
 | Type | Matched by | Live with Push or Sync | Details |
 | :--- | :--- | :--- | :--- |
@@ -18,6 +18,8 @@ Two scheduled tasks do the work. Each runs every 6 hours by default, and each re
 * **Sync information** scans and applies Metadata, then scans and applies People. It runs only the types that are on, and does nothing while both are off.
 
 A scan that fails skips the apply that follows it, and the task still runs its other steps before it shows as failed. A source that cannot be reached is skipped for that run, and the others still run.
+
+**Sync history** runs every 6 hours too, while history sync is on. See [History](History.md#when-it-runs).
 
 Two daily housekeeping tasks, **Empty recycling bin** and **Clean temporary folder**, tidy up after them. On a holder, **Fill pool cache** runs daily at 6:00 and fills the pool cache, up to **Files per run** and **Size per run (GB)**. See [Depots](Depots.md#how-fills-run).
 

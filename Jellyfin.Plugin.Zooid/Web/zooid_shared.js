@@ -95,6 +95,7 @@ var TOOL_VISIBLE = {
     content: function (config) { return !!config.EnableContentSync; },
     metadata: function (config) { return !!config.EnableMetadataSync; },
     people: function (config) { return !!config.EnablePeopleSync; },
+    history: function (config) { return !!config.EnableHistorySync; },
     storage: function (config) {
         if (!(config.EnableContentSync || config.EnableMetadataSync)) return false;
         return (config.Servers || []).some(function (server) {
@@ -215,6 +216,7 @@ export function zooidTools() {
         { key: 'content', name: tabName('SyncTypeContent', 'Content'), icon: 'video_library', page: 'zooid_content' },
         { key: 'metadata', name: tabName('LabelMetadata', 'Metadata'), icon: 'info', page: 'zooid_metadata' },
         { key: 'people', name: tabName('People', 'People'), icon: 'recent_actors', page: 'zooid_people' },
+        { key: 'history', name: tabName('LabelHistory', 'History'), icon: 'history', page: 'zooid_history' },
         { key: 'connections', name: tabName('TabConnections', 'Connections'), icon: 'hub', page: 'zooid_connections' },
         { key: 'storage', name: tabName('TabStorage', 'Storage'), icon: 'storage', page: 'zooid_storage' },
         { key: 'statistics', name: tabName('TabStatistics', 'Statistics'), icon: 'insights', page: 'zooid_statistics' }

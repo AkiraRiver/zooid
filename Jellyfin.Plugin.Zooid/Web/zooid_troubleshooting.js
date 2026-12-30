@@ -88,7 +88,7 @@ export default function (view) {
     }
 
     // Each table's reset button, by the name the counts route gives the table.
-    var TABLE_BUTTONS = { Content: 'btnResetContentTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable' };
+    var TABLE_BUTTONS = { Content: 'btnResetContentTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable', History: 'btnResetHistoryTable' };
 
     // paintTables
     // Colors each table's tile by what it holds: the accent while it has rows a reset would forget, gray while it is
@@ -123,6 +123,7 @@ export default function (view) {
         bindClick('btnResetContentTable', function() { resetTable('Content', ZooidShared.t.tr('TitleResetContentTable'), ZooidShared.t.tr('ToastContentTableReset'), ZooidShared.t.tr('ErrorResetContentTable')); });
         bindClick('btnResetMetadataTable', function() { resetTable('Metadata', ZooidShared.t.tr('TitleResetMetadataTable'), ZooidShared.t.tr('ToastMetadataTableReset'), ZooidShared.t.tr('ErrorResetMetadataTable')); });
         bindClick('btnResetPeopleTable', function() { resetTable('People', ZooidShared.t.tr('TitleResetPeopleTable'), ZooidShared.t.tr('ToastPeopleTableReset'), ZooidShared.t.tr('ErrorResetPeopleTable')); });
+        bindClick('btnResetHistoryTable', function() { resetTable('History', ZooidShared.t.tr('TitleResetHistoryTable'), ZooidShared.t.tr('ToastHistoryTableReset'), ZooidShared.t.tr('ErrorResetHistoryTable')); });
         bindClick('btnResetEntireDatabase', resetEntireDatabase);
         bindClick('btnRenewIdentity', renewIdentity);
     }

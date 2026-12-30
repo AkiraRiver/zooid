@@ -24,7 +24,7 @@ function shown(answers) {
 
 // ALL_ON
 // A config with every sync type on.
-var ALL_ON = { EnableContentSync: true, EnableMetadataSync: true, EnablePeopleSync: true, Servers: [{ Key: 'p', Mode: 'Pull', LibraryMappings: [{ IsEnabled: true }] }] };
+var ALL_ON = { EnableContentSync: true, EnableMetadataSync: true, EnablePeopleSync: true, EnableHistorySync: true, Servers: [{ Key: 'p', Mode: 'Pull', LibraryMappings: [{ IsEnabled: true }] }] };
 
 // configNeverLoads
 // Keeps the config from arriving, so the sidebar shows only the stored answers.
@@ -32,7 +32,7 @@ function configNeverLoads() {
     globalThis.ApiClient.getPluginConfiguration = function () { return new Promise(function () {}); };
 }
 
-var EVERY_TOOL = ['Dashboard', 'Queue', 'Content', 'Metadata', 'People', 'Connections', 'Storage', 'Statistics', 'Settings', 'Troubleshooting'];
+var EVERY_TOOL = ['Dashboard', 'Queue', 'Content', 'Metadata', 'People', 'History', 'Connections', 'Storage', 'Statistics', 'Settings', 'Troubleshooting'];
 
 // openApp
 // Builds the Zooid page over a fresh view and returns the view.
@@ -70,7 +70,7 @@ test('every tool shows its own registered page', async function () {
     installPage({});
     var shared = await loadScript('zooid_shared.js');
     assert.deepEqual(shared.zooidTools().map(function (tool) { return tool.page; }), [
-        'zooid_dashboard', 'zooid_queue', 'zooid_content', 'zooid_metadata', 'zooid_people',
+        'zooid_dashboard', 'zooid_queue', 'zooid_content', 'zooid_metadata', 'zooid_people', 'zooid_history',
         'zooid_connections', 'zooid_storage', 'zooid_statistics', 'zooid_settings', 'zooid_troubleshooting'
     ]);
 });
@@ -82,6 +82,7 @@ test('every tool page is in Web and names a controller that is there too', async
     shared.zooidTools().forEach(function (tool) {
         var file = join(paths.configDir, tool.page + '.html');
         if (!existsSync(file)) { missing.push(tool.page + '.html'); return; }
+        ['zooid_stolon.css', 'zooid_shared.css'].forEach(function (css) { if (readFileSync(file, 'utf8').indexOf('configurationpage?name=' + css) < 0) missing.push(tool.page + ' ' + css); });
         var controller = /data-controller="__plugin\/([^"]+)"/.exec(readFileSync(file, 'utf8'));
         if (!controller || !existsSync(join(paths.configDir, controller[1]))) missing.push(tool.page + ' controller');
     });
@@ -105,7 +106,7 @@ test('each sync type tool has the icon of its Settings section', async function 
     var shared = await loadScript('zooid_shared.js');
     var icons = {};
     shared.zooidTools().forEach(function (tool) { icons[tool.key] = tool.icon; });
-    assert.deepEqual([icons.content, icons.metadata, icons.people], ['video_library', 'info', 'recent_actors']);
+    assert.deepEqual([icons.content, icons.metadata, icons.people, icons.history], ['video_library', 'info', 'recent_actors', 'history']);
 });
 
 test('the sidebar has its fold button', async function () {
@@ -114,7 +115,7 @@ test('the sidebar has its fold button', async function () {
 });
 
 test('the sync type tools and Statistics leave the sidebar once the stored answers say they are off, before the config loads', async function () {
-    var view = await openApp(shown({ content: false, metadata: false, people: false, statistics: false, storage: false }), configNeverLoads);
+    var view = await openApp(shown({ content: false, metadata: false, people: false, history: false, statistics: false, storage: false }), configNeverLoads);
     assert.deepEqual(sidebar(view).names, ['Dashboard', 'Queue', 'Connections', 'Settings', 'Troubleshooting']);
 });
 
@@ -144,13 +145,14 @@ test('each sync type tool shows for its own type, Storage for the library ones, 
         Object.keys(rules).forEach(function (key) { out[key] = rules[key](config); });
         return out;
     };
-    var off = { content: false, metadata: false, people: false, storage: false, statistics: false };
+    var off = { content: false, metadata: false, people: false, history: false, storage: false, statistics: false };
     assert.deepEqual(showing({}), off);
     assert.deepEqual(showing({ EnableMetadataSync: true }), Object.assign({}, off, { metadata: true, statistics: true }));
     var mapped = { Key: 'p', Mode: 'Pull', LibraryMappings: [{ IsEnabled: true }] };
     assert.deepEqual(showing({ EnableMetadataSync: true, Servers: [mapped] }), Object.assign({}, off, { metadata: true, storage: true, statistics: true }));
     assert.equal(showing({ EnableContentSync: true, Servers: [Object.assign({}, mapped, { Mode: 'Push' })] }).storage, false);
     assert.equal(showing({ EnableContentSync: true, Servers: [{ Key: 'p', Mode: 'Pull', LibraryMappings: [] }] }).storage, false);
+    assert.deepEqual(showing({ EnableHistorySync: true }), Object.assign({}, off, { history: true }));
     assert.deepEqual(showing({ EnablePeopleSync: true }), Object.assign({}, off, { people: true, statistics: true }));
     assert.deepEqual(showing({ Servers: [{ AllowLinking: true, Mode: 'Sync' }] }), Object.assign({}, off, { statistics: true }));
 });

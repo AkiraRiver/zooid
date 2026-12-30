@@ -143,6 +143,31 @@ public sealed class CatalogService
     }
 
     /// <summary>
+    /// Reads one page of the playable files in some libraries, in an order that holds still while pages are read.
+    /// </summary>
+    /// <param name="libraryIds">The libraries.</param>
+    /// <param name="start">How many files to pass over.</param>
+    /// <param name="limit">The most files to read.</param>
+    /// <returns>The files. Fewer than the limit means the end.</returns>
+    public IReadOnlyList<BaseItem> Files(IReadOnlyCollection<Guid> libraryIds, int start, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(libraryIds);
+        return libraryIds.Count == 0
+            ? Array.Empty<BaseItem>()
+            : _library.GetItemList(new InternalItemsQuery
+            {
+                Recursive = true,
+                TopParentIds = TopParents(libraryIds),
+                IncludeItemTypes = PlayableFiles,
+                IsVirtualItem = false,
+                StartIndex = start,
+                Limit = limit,
+                OrderBy = new[] { (ItemSortBy.DateCreated, Jellyfin.Database.Implementations.Enums.SortOrder.Ascending), (ItemSortBy.SortName, Jellyfin.Database.Implementations.Enums.SortOrder.Ascending) },
+                DtoOptions = new DtoOptions(false)
+            });
+    }
+
+    /// <summary>
     /// Gets the local user a connection's reads and plays show under.
     /// </summary>
     /// <param name="server">The connection's entry.</param>
@@ -212,6 +237,11 @@ public sealed class CatalogService
         return item => user is not null && item is not null && InsideItem(item, offered) && item.IsVisible(user);
     }
 
+    private static readonly BaseItemKind[] PlayableFiles =
+    {
+        BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video, BaseItemKind.MusicVideo, BaseItemKind.Audio, BaseItemKind.AudioBook
+    };
+
     private static readonly string[] OutsideLibraries = { nameof(BaseItemKind.Person), nameof(BaseItemKind.BoxSet), nameof(BaseItemKind.Playlist) };
 
     private QueryResult<BaseItemDto> Members(Folder folder, CatalogQuery query, HashSet<Guid> offered, User? user)
@@ -230,7 +260,7 @@ public sealed class CatalogService
     }
 
     // Jellyfin keys an item's top parent by the library's folders on disk, not by the library itself.
-    private Guid[] TopParents(HashSet<Guid> offered) => offered
+    private Guid[] TopParents(IEnumerable<Guid> offered) => offered
         .SelectMany(id => _library.GetItemById(id) is CollectionFolder folder && folder.PhysicalFolderIds.Length > 0 ? folder.PhysicalFolderIds : new[] { id })
         .Distinct()
         .ToArray();

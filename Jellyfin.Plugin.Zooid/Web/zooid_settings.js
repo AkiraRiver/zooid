@@ -375,6 +375,18 @@ export default function (view) {
         });
     }
 
+    function loadHistorySettings(config) {
+        setChecked('chkEnableHistorySync', config.EnableHistorySync === true);
+        setChecked('chkHistorySyncFavorites', config.HistorySyncFavorites === true);
+    }
+
+    function saveHistorySettings() {
+        return saveSection(function (config) {
+            config.EnableHistorySync = getChecked('chkEnableHistorySync');
+            config.HistorySyncFavorites = getChecked('chkHistorySyncFavorites');
+        });
+    }
+
     function loadProcessingSettings(config) {
         setValue('txtHintDebounceSeconds', config.HintDebounceSeconds || 60);
         setValue('txtHintRetrySeconds', config.HintRetrySeconds || 30);
@@ -500,11 +512,13 @@ export default function (view) {
             loadBandwidthSettings(config);
             loadMetadataSettings(config);
             loadPeopleSettings(config);
+            loadHistorySettings(config);
             loadProcessingSettings(config);
 
             // A sync type's options only show while it is on.
             [['chkEnableContentSync', 'contentSyncOptions'],
                 ['chkEnableMetadataSync', 'metadataSyncOptions'], ['chkEnablePeopleSync', 'peopleSyncOptions'],
+                ['chkEnableHistorySync', 'historySyncOptions'],
                 ['chkMetadataSyncSegmentProvider', 'segmentProviderOptions']].forEach(function (pair) {
                 ZooidShared.bindReveal(pair[0], pair[1]);
             });
@@ -532,7 +546,7 @@ export default function (view) {
             return;
         }
         tileSwitches = [];
-        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync'].forEach(function (id) {
+        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync', 'chkEnableHistorySync'].forEach(function (id) {
             var box = getEl(id);
             var section = box && box.closest('.stolon-collapsible-section');
             if (section) tileSwitches.push(zooidModule.bindTileToSwitch(section, box));
@@ -542,7 +556,7 @@ export default function (view) {
     // Each sync type's master switch is a large checkbox, built over the plain one in the page so its id stays.
     var bigChecks = {};
     function buildBigChecks() {
-        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync'].forEach(function (id) {
+        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync', 'chkEnableHistorySync'].forEach(function (id) {
             var input = getEl(id);
             var container = input && input.closest('.checkboxContainer');
             if (!container) return;
@@ -573,7 +587,8 @@ export default function (view) {
             ['processingConfigContent', saveProcessingSettings, 'ToastProcessingSettingsSaved', 'ErrorSaveProcessingSettings'],
             ['contentSyncSettingsContent', saveContentSettings, 'ToastContentSettingsSaved', 'ErrorSaveContentSettings'],
             ['metadataSyncSettingsContent', saveMetadataSettings, 'ToastMetadataSettingsSaved', 'ErrorSaveMetadataSettings'],
-            ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings']
+            ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings'],
+            ['historySyncSettingsContent', saveHistorySettings, 'ToastHistorySettingsSaved', 'ErrorSaveHistorySettings']
         ].forEach(function (section) {
             barsBySection[section[0]] = saveBars.add(getEl(section[0]), {
                 savedText: ZooidShared.t.tr(section[2]),

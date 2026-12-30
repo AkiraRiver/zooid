@@ -36,7 +36,7 @@ Each release carries three numbers besides its version.
 | Number | 12.4.6.0 | What it decides |
 | :--- | :--- | :--- |
 | Protocol | 2, oldest 2 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
-| Database schema | 2 | The layout of `zooid/sync.db` in the Jellyfin data folder |
+| Database schema | 3 | The layout of `zooid/sync.db` in the Jellyfin data folder |
 | Minimum reader | 2 | The oldest schema whose code can still use the database |
 
 A release raises the protocol only when a hint, a signed route, the way calls are signed, or a conflict rule changes in a way another server would misread. It raises the schema when the database layout changes, and the minimum reader only when that change alters or removes something older code relies on. The changelog says when the protocol changes.
@@ -52,7 +52,7 @@ When the protocols do not overlap, the peer routes answer `426`, and changes for
 
 ## The Database
 
-Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database. A database from an older schema is kept as an `.older-*` backup, and a fresh one is started.
+Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database. A database from schema 2 is brought forward with everything it holds. One from an older schema is kept as an `.older-*` backup, and a fresh one is started.
 
 ## Links and Other Servers
 

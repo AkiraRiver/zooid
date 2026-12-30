@@ -80,6 +80,9 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Content | Media files | `ContentSync` | Media, files |
 | Metadata | Item details and images | `MetadataSync` | Info |
 | People | People's details and images | `PeopleSync` | Persons, cast |
+| History | What a matched user watched, and where they stopped | `History` | Watch state, play state |
+| Offered user | A user here whose history a connection may sync | `HistoryUserIds` | Shared user |
+| Matched user | A user a connection offers, paired with a user here | `HistoryMatches` | Linked user, mapped user |
 | Sync content | The scheduled task that refreshes and downloads files | | Content task |
 | Sync information | The scheduled task for metadata and people | | Info task |
 | Scan | A scheduled pass that compares everything with every source | Refresh | Poll, crawl |

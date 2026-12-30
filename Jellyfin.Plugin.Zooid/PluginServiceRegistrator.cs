@@ -49,6 +49,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.ContentSync.MovedUserDataObserver>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Connections.OutgoingJoinRetrier>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Manage.ManagerNotifier>());
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.History.HistoryWorker>());
 
         AddServerClient(serviceCollection, SourceServerClient.HttpClientName, allowPrivateNetwork: true);
         AddServerClient(serviceCollection, SourceServerClient.PublicHttpClientName, allowPrivateNetwork: false);

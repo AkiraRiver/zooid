@@ -574,6 +574,41 @@
                         </div>
                     </div>
 
+                    <!-- History -->
+                    <div class="stolon-collapsible-section">
+                        <button type="button" class="stolon-collapsible-header stolon-collapsed" aria-expanded="false" data-target="historySyncSettingsContent">
+                            <span class="stolon-collapsible-tile" aria-hidden="true"><span class="material-icons">history</span></span>
+                            <span class="stolon-collapsible-title" data-str="LabelHistory">History</span>
+                            <span class="stolon-collapsible-icon">&#9660;</span>
+                        </button>
+                        <div id="historySyncSettingsContent" class="stolon-collapsible-content stolon-collapsed">
+
+                            <!-- Enable history sync -->
+                            <div class="zooid-settings-group">
+                                <div class="checkboxContainer checkboxContainer-withDescription">
+                                    <label class="emby-checkbox-label">
+                                        <input type="checkbox" is="emby-checkbox" id="chkEnableHistorySync" />
+                                        <span class="checkboxLabel" data-str="LabelEnableHistorySync">Enable history sync</span>
+                                    </label>
+                                    <div class="fieldDescription checkboxFieldDescription" data-str="HelpEnableHistorySync">Syncs watched marks, resume positions, play counts, and dates for the users each connection offers and matches.</div>
+                                </div>
+                            </div>
+
+                            <div id="historySyncOptions">
+                                <h3 class="stolon-subsection-title" data-str="HeaderSyncParameters">Sync parameters</h3>
+                                <div class="zooid-settings-group">
+                                    <div class="checkboxContainer checkboxContainer-withDescription">
+                                        <label class="emby-checkbox-label">
+                                            <input type="checkbox" is="emby-checkbox" id="chkHistorySyncFavorites" />
+                                            <span class="checkboxLabel" data-str="LabelSyncFavorites">Sync favorites</span>
+                                        </label>
+                                        <div class="fieldDescription checkboxFieldDescription" data-str="HelpHistorySyncFavorites">Also syncs favorites. It needs to be on for both servers.</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
             </form>
         </div>

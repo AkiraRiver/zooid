@@ -13,6 +13,7 @@ Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tool
 | **Content** | The content sync table | Content sync is on |
 | **Metadata** | The metadata sync table | Metadata sync is on |
 | **People** | The people sync table | People sync is on |
+| **History** | What matched users watched, and the matches | History sync is on |
 | **Connections** | Join codes, what waits, and each connection | Always |
 | **Storage** | What each mapped library holds, how it keeps its files, and which items it syncs | Content or metadata sync is on, and a connection set to **Pull** or **Sync** has library mappings |
 | **Statistics** | How the synced files are kept, the pool space, what the last scans found, and the link streams served | A sync type is on, or a connection may link to this server |
@@ -66,7 +67,7 @@ Open **Settings**, turn on each sync type you want, and select **Save** on that 
 | **This server** | **Fingerprint**, **Role**, **Server URLs**, **Plays as**, **Default offered libraries**, and **Manager**. See [This Server](Connections.md#this-server) |
 | **Bandwidth** | **Downloads**, the speed limit shared by every download to this server, in Mbps, where 0 is no limit. With **Scheduled speed** on, the **Scheduled** speed applies during the set **Hours**. Each connection sets its own link speeds |
 | **Processing** | **Send changes after (seconds)**, **Change retries**, **Failed item retries**, **Refresh parallelism**, **Full scan every (hours)**, and **Deep image verification** |
-| **Synchronization** | One section for each sync type, **Content**, **Metadata**, and **People**. Each has its own switch and its options |
+| **Synchronization** | One section for each sync type, **Content**, **Metadata**, **People**, and **History**. Each has its own switch and its options |
 
 Each sync type's page describes its options. See [Sync Types](SyncTypes.md).
 
@@ -134,7 +135,7 @@ While a connection may link to this one, the page also charts **Link streams**. 
 **Troubleshooting** holds resets that forget Zooid's tracking. Media is untouched.
 
 * **Identity** has **Renew**, which gives this server new keys and a new server ID. Every connection must then accept this server again by hand.
-* **Reset tables** has a **Reset** for each of **Content sync**, **Metadata sync**, and **People sync**. A table's tile keeps the accent color while the table holds tracking, with a badge before its **Reset** that counts its records, and turns gray with no badge while it is empty.
+* **Reset tables** has a **Reset** for each of **Content sync**, **Metadata sync**, **People sync**, and **History sync**. A table's tile keeps the accent color while the table holds tracking, with a badge before its **Reset** that counts its records, and turns gray with no badge while it is empty.
 * **Reset database** has **Reset all**, which forgets the tracking of every sync type.
 
 Each one asks first in a dialog that names what it resets, and none can be undone. After a reset, the next scan starts over.
