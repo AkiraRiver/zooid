@@ -1,11 +1,12 @@
 <img src="https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/banner.svg" alt="Zooid: Part of the Siphonophore project" width="100%">
 
-A Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, and **People** across them, on a schedule and as changes happen.
+A Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, **People**, and the **History** of chosen users across them, on a schedule and as changes happen.
 
 ## What It Does
 
 * **Connects servers with a join code**, and signs every call between them. No API key, password, or user crosses between servers.
 * **Syncs Content, Metadata, and People**, on a schedule and as changes happen, each switchable per connection.
+* **Syncs History** for the users both admins choose, and shows neither server anyone else.
 * **Copies or links files.** A link streams from the source and takes almost no disk.
 * **Depots and pool caches** keep the most watched titles ahead of time on always-on servers, with every piece checked against the source.
 * **Works across any shape of pool**, from a parent and child to equals in a circle.

@@ -685,8 +685,8 @@ public sealed class PeerControllerLinksTests : IDisposable
     /// False: a mismatched peer could stream files or read link facts.
     /// </summary>
     [Theory]
-    [InlineData(nameof(PeerController.Stream), "GET,HEAD", "Stream/{itemId}")]
-    [InlineData(nameof(PeerController.CheckStream), "POST", "Stream/Check")]
+    [InlineData(nameof(PeerController.Stream), "GET,HEAD", "Items/{itemId}/Stream")]
+    [InlineData(nameof(PeerController.CheckStream), "POST", "Links/Check")]
     [InlineData(nameof(PeerController.Playback), "POST", "Playback")]
     [InlineData(nameof(PeerController.DescribeLinks), "POST", "Links/Describe")]
     [InlineData(nameof(PeerController.LinkImage), "GET", "Links/{itemId}/Images/{kind}/{index}")]
@@ -738,7 +738,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         if (scenario == "is-a-link")
         {
             var link = Path.Combine(_harness.TempDir, "Film.strm");
-            File.WriteAllText(link, "http://127.0.0.1:8096/Zooid/Link/abc?k=secret");
+            File.WriteAllText(link, "http://127.0.0.1:8096/Zooid/Videos/abc?k=secret");
             _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => new Movie { Id = ItemId, Path = link });
         }
     }

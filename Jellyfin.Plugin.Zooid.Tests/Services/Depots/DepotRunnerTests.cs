@@ -88,7 +88,7 @@ public sealed class DepotRunnerTests : IDisposable
         Assert.Equal((TitleId, ItemId, ControllerTestHarness.PeerId), (entry.TitleId, entry.SourceItemId, entry.FromServerId));
         Assert.True(entry.Score > 0);
         Assert.Equal(100, progress.Values[^1]);
-        Assert.Contains(_handler.Requests, r => r.Path == "/Zooid/Content/Plays");
+        Assert.Contains(_handler.Requests, r => r.Path == "/Zooid/Peer/Plays");
     }
 
     /// <summary>
@@ -142,7 +142,7 @@ public sealed class DepotRunnerTests : IDisposable
 
         await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
 
-        Assert.Equal(downloads, _handler.Requests.Count(r => r.Path.StartsWith(Jellyfin.Plugin.Zooid.Services.Clients.SourceServerClient.PiecesPath, StringComparison.Ordinal)));
+        Assert.Equal(downloads, _handler.Requests.Count(r => r.Path.EndsWith("/Pieces", StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -156,7 +156,7 @@ public sealed class DepotRunnerTests : IDisposable
         await Runner().RefreshHoldingsAsync(CancellationToken.None);
 
         Assert.Contains(_handler.Requests, r => r.Path == Jellyfin.Plugin.Zooid.Services.Clients.SourceServerClient.HoldingsPath);
-        Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
+        Assert.DoesNotContain(_handler.Requests, r => PoolSourceHandler.IsFile(r.Path));
         Assert.Empty(_harness.Config.Configuration.PoolMarker);
     }
 
@@ -204,7 +204,7 @@ public sealed class DepotRunnerTests : IDisposable
         await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
 
         Assert.Contains(_handler.Requests, r => r.Path == Jellyfin.Plugin.Zooid.Services.Clients.SourceServerClient.HoldingsPath);
-        Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
+        Assert.DoesNotContain(_handler.Requests, r => PoolSourceHandler.IsFile(r.Path));
         Assert.Empty(_harness.Config.Configuration.PoolMarker);
     }
 
@@ -220,7 +220,7 @@ public sealed class DepotRunnerTests : IDisposable
 
         await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
 
-        Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
+        Assert.DoesNotContain(_handler.Requests, r => PoolSourceHandler.IsFile(r.Path));
         Assert.False(_cache.Pool()!.IsOnline());
     }
 

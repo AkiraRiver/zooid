@@ -44,7 +44,7 @@ export default function (view) {
         confirmReset(title, ZooidShared.t.tr('ConfirmResetTableCost')).then(function (confirmed) {
             if (!confirmed) return;
 
-            ZooidShared.apiRequest('Reset/' + table, 'POST').then(function() {
+            ZooidShared.apiRequest('Config/Tables/' + table + '/Reset', 'POST').then(function() {
                 ZooidShared.setStatus('resetStatus', done, false);
                 paintTables();
             }).catch(function(err) {
@@ -60,7 +60,7 @@ export default function (view) {
         confirmReset(ZooidShared.t.tr('TitleResetDatabase'), ZooidShared.t.tr('ConfirmResetDatabaseCost')).then(function (confirmed) {
             if (!confirmed) return;
 
-            ZooidShared.apiRequest('Reset/All', 'POST').then(function() {
+            ZooidShared.apiRequest('Config/Tables/All/Reset', 'POST').then(function() {
                 ZooidShared.setStatus('resetStatus', ZooidShared.t.tr('ToastDatabaseReset'), false);
                 paintTables();
             }).catch(function(err) {
@@ -88,14 +88,14 @@ export default function (view) {
     }
 
     // Each table's reset button, by the name the counts route gives the table.
-    var TABLE_BUTTONS = { Content: 'btnResetContentTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable' };
+    var TABLE_BUTTONS = { Content: 'btnResetContentTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable', History: 'btnResetHistoryTable' };
 
     // paintTables
     // Colors each table's tile by what it holds: the accent while it has rows a reset would forget, gray while it is
     // empty. A table with rows shows how many in a badge before its Reset button. A table whose count cannot be read keeps the
     // accent and shows no badge.
     function paintTables() {
-        return ZooidShared.apiRequest('Tables', 'GET').then(function (counts) {
+        return ZooidShared.apiRequest('Config/Tables', 'GET').then(function (counts) {
             Object.keys(TABLE_BUTTONS).forEach(function (table) {
                 var button = view.querySelector('#' + TABLE_BUTTONS[table]);
                 var row = button && button.closest('.stolon-reset-row');
@@ -123,6 +123,7 @@ export default function (view) {
         bindClick('btnResetContentTable', function() { resetTable('Content', ZooidShared.t.tr('TitleResetContentTable'), ZooidShared.t.tr('ToastContentTableReset'), ZooidShared.t.tr('ErrorResetContentTable')); });
         bindClick('btnResetMetadataTable', function() { resetTable('Metadata', ZooidShared.t.tr('TitleResetMetadataTable'), ZooidShared.t.tr('ToastMetadataTableReset'), ZooidShared.t.tr('ErrorResetMetadataTable')); });
         bindClick('btnResetPeopleTable', function() { resetTable('People', ZooidShared.t.tr('TitleResetPeopleTable'), ZooidShared.t.tr('ToastPeopleTableReset'), ZooidShared.t.tr('ErrorResetPeopleTable')); });
+        bindClick('btnResetHistoryTable', function() { resetTable('History', ZooidShared.t.tr('TitleResetHistoryTable'), ZooidShared.t.tr('ToastHistoryTableReset'), ZooidShared.t.tr('ErrorResetHistoryTable')); });
         bindClick('btnResetEntireDatabase', resetEntireDatabase);
         bindClick('btnRenewIdentity', renewIdentity);
     }

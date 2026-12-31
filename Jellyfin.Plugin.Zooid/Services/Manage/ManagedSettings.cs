@@ -64,6 +64,23 @@ public static class ManagedSettings
     }
 
     /// <summary>
+    /// Gives the connections a manager may see, without the users whose history they sync, since those are between the two servers of a connection.
+    /// </summary>
+    /// <param name="config">The settings now.</param>
+    /// <returns>A copy of each accepted connection.</returns>
+    public static List<SourceServer> ConnectionsOf(PluginConfiguration config)
+    {
+        var servers = Copy(config).Servers.Where(s => s.Identity?.Accepted == true).ToList();
+        foreach (var server in servers)
+        {
+            server.HistoryUserIds = new List<string>();
+            server.HistoryMatches = new List<HistoryMatch>();
+        }
+
+        return servers;
+    }
+
+    /// <summary>
     /// Gives a copy of the settings with the manager's edit of one connection written in, moved to its rank.
     /// The manager's own connection stays on and keeps its address lock, so an edit can never shut the manager out.
     /// </summary>

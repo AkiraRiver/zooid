@@ -303,10 +303,10 @@ public sealed class PeerMetadataSourceTests
     {
         _harness.AddSource("a", "Attic")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA))
-            .OnJson("/Zooid/Catalog/Items", "{\"Items\":[{\"Id\":\"" + ItemOnA.ToString("N") + "\",\"Name\":\"Film\",\"ProductionYear\":2020,\"Overview\":\"About it\",\"IndexNumber\":3,\"ProviderIds\":{\"Imdb\":\"tt1\",\"Blank\":\" \"}}]}");
+            .OnJson("/Zooid/Peer/Catalog/Items", "{\"Items\":[{\"Id\":\"" + ItemOnA.ToString("N") + "\",\"Name\":\"Film\",\"ProductionYear\":2020,\"Overview\":\"About it\",\"IndexNumber\":3,\"ProviderIds\":{\"Imdb\":\"tt1\",\"Blank\":\" \"}}]}");
         _harness.AddSource("b", "Basement")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnB))
-            .OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
+            .OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.InternalServerError);
 
         var results = (await _harness.Source.GetSearchResultsAsync("Movie", new MovieInfo { Path = LocalFilm, Name = "Film" }, CancellationToken.None)).ToList();
 
@@ -316,7 +316,7 @@ public sealed class PeerMetadataSourceTests
         Assert.Equal(2020, result.ProductionYear);
         Assert.Equal("About it", result.Overview);
         Assert.Equal(3, result.IndexNumber);
-        Assert.Equal("https://a.example/Zooid/Metadata/Images/" + ItemOnA.ToString("N") + "/Primary", result.ImageUrl);
+        Assert.Equal("https://a.example/Zooid/Peer/Items/" + ItemOnA.ToString("N") + "/Images/Primary", result.ImageUrl);
         Assert.Equal("tt1", result.ProviderIds["imdb"]);
         Assert.Equal("a:" + ItemOnA.ToString("N"), result.ProviderIds[PeerMetadataSource.PinnedProviderKey]);
         Assert.False(result.ProviderIds.ContainsKey("Blank"));
@@ -332,7 +332,7 @@ public sealed class PeerMetadataSourceTests
     {
         _harness.AddSource("a")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA))
-            .OnJson("/Zooid/Catalog/Items", ClientJson.Page(1, ClientJson.Item(ItemOnA, name: "Film")));
+            .OnJson("/Zooid/Peer/Catalog/Items", ClientJson.Page(1, ClientJson.Item(ItemOnA, name: "Film")));
         _harness.AddSource("b").OnJson("/Zooid/Peer/Lookup", "{\"Found\":false}");
 
         await _harness.Source.GetSearchResultsAsync("Movie", new MovieInfo { Path = LocalFilm }, CancellationToken.None);
@@ -356,7 +356,7 @@ public sealed class PeerMetadataSourceTests
     public async Task GetMetadataAsync_NothingToRead_HasNoMetadata(string scenario)
     {
         var server = _harness.AddSource("a").OnJson("/Zooid/Peer/Lookup", scenario == "not-found" ? "{\"Found\":false}" : ProviderTestHarness.FoundItem(ItemOnA));
-        _ = scenario == "read-fails" ? server.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError) : server.OnJson("/Zooid/Catalog/Items", ClientJson.Page(0));
+        _ = scenario == "read-fails" ? server.OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.InternalServerError) : server.OnJson("/Zooid/Peer/Catalog/Items", ClientJson.Page(0));
 
         var result = await _harness.Source.GetMetadataAsync<Movie>(new MovieInfo { Path = LocalFilm, Name = "Film" }, CancellationToken.None);
 
@@ -377,7 +377,7 @@ public sealed class PeerMetadataSourceTests
     {
         var server = _harness.AddSource("a")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA))
-            .OnJson("/Zooid/Catalog/Items", "{\"Items\":[{\"Id\":\"" + ItemOnA.ToString("N") + "\",\"Type\":\"Movie\",\"Name\":\"Film\",\"Overview\":\"About it\",\"PreferredMetadataLanguage\":\"de\",\"Studios\":[{\"Name\":\"Acme\"}]}]}");
+            .OnJson("/Zooid/Peer/Catalog/Items", "{\"Items\":[{\"Id\":\"" + ItemOnA.ToString("N") + "\",\"Type\":\"Movie\",\"Name\":\"Film\",\"Overview\":\"About it\",\"PreferredMetadataLanguage\":\"de\",\"Studios\":[{\"Name\":\"Acme\"}]}]}");
         var info = new MovieInfo { Path = LocalFilm, Name = "film" };
         if (pinned)
         {
@@ -393,7 +393,7 @@ public sealed class PeerMetadataSourceTests
         Assert.Equal("de", result.ResultLanguage);
         Assert.Equal(pinned, result.Item.ProviderIds.ContainsKey(PeerMetadataSource.PinnedProviderKey));
         Assert.Equal(pinned ? 0 : 1, server.To("/Zooid/Peer/Lookup").Count);
-        Assert.Equal(new[] { ItemOnA }, Assert.Single(server.To("/Zooid/Catalog/Items")).Catalog().Ids);
+        Assert.Equal(new[] { ItemOnA }, Assert.Single(server.To("/Zooid/Peer/Catalog/Items")).Catalog().Ids);
     }
 
     /// <summary>
@@ -406,7 +406,7 @@ public sealed class PeerMetadataSourceTests
     {
         _harness.AddSource("a", "Attic")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA))
-            .OnJson("/Zooid/Metadata/Images/" + ItemOnA.ToString("N"), "[{\"ImageType\":\"Primary\",\"Width\":100,\"Height\":150},{\"ImageType\":\"Backdrop\",\"ImageIndex\":2},{\"Width\":5}]");
+            .OnJson("/Zooid/Peer/Items/" + ItemOnA.ToString("N") + "/Images", "[{\"ImageType\":\"Primary\",\"Width\":100,\"Height\":150},{\"ImageType\":\"Backdrop\",\"ImageIndex\":2},{\"Width\":5}]");
 
         var images = (await _harness.Source.GetImagesAsync(new Movie { Path = LocalFilm, Name = "Film" }, CancellationToken.None)).ToList();
 
@@ -414,9 +414,9 @@ public sealed class PeerMetadataSourceTests
         Assert.Equal(ImageType.Primary, images[0].Type);
         Assert.Equal("Zooid (Attic)", images[0].ProviderName);
         Assert.Equal((100, 150), (images[0].Width, images[0].Height));
-        Assert.Equal("https://a.example/Zooid/Metadata/Images/" + ItemOnA.ToString("N") + "/Primary/0", images[0].Url);
+        Assert.Equal("https://a.example/Zooid/Peer/Items/" + ItemOnA.ToString("N") + "/Images/Primary/0", images[0].Url);
         Assert.Equal("https://a.example/Items/" + ItemOnA.ToString("N") + "/Images/Primary/0?maxHeight=400", images[0].ThumbnailUrl);
-        Assert.Equal("https://a.example/Zooid/Metadata/Images/" + ItemOnA.ToString("N") + "/Backdrop/2", images[1].Url);
+        Assert.Equal("https://a.example/Zooid/Peer/Items/" + ItemOnA.ToString("N") + "/Images/Backdrop/2", images[1].Url);
     }
 
     /// <summary>
@@ -429,12 +429,12 @@ public sealed class PeerMetadataSourceTests
     {
         _harness.AddSource("a", "Attic")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA))
-            .OnJson("/Zooid/Metadata/Images/" + ItemOnA.ToString("N"), "[{\"ImageType\":\"Primary\"}]");
+            .OnJson("/Zooid/Peer/Items/" + ItemOnA.ToString("N") + "/Images", "[{\"ImageType\":\"Primary\"}]");
         _harness.AddSource("down", "Down")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(Guid.NewGuid()));
         _harness.AddSource("b", "Basement")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnB))
-            .OnJson("/Zooid/Metadata/Images/" + ItemOnB.ToString("N"), "[{\"ImageType\":\"Primary\"}]");
+            .OnJson("/Zooid/Peer/Items/" + ItemOnB.ToString("N") + "/Images", "[{\"ImageType\":\"Primary\"}]");
         var movie = new Movie { Path = LocalFilm, Name = "Film" };
         movie.ProviderIds[PeerMetadataSource.PinnedProviderKey] = "b:" + ItemOnB.ToString("N");
 
@@ -465,8 +465,8 @@ public sealed class PeerMetadataSourceTests
     /// False: a crafted image address could make this server send a signed call to any host.
     /// </summary>
     [Theory]
-    [InlineData("https://elsewhere.example/Zooid/Metadata/Images/1/Primary/0")]
-    [InlineData("https://a.example.evil.test/Zooid/Metadata/Images/1/Primary/0")]
+    [InlineData("https://elsewhere.example/Zooid/Peer/Items/1/Images/Primary/0")]
+    [InlineData("https://a.example.evil.test/Zooid/Peer/Items/1/Images/Primary/0")]
     [InlineData("")]
     public async Task GetImageResponseAsync_AddressOffEverySource_IsRefused(string url)
     {
@@ -486,10 +486,10 @@ public sealed class PeerMetadataSourceTests
     [Fact]
     public async Task GetImageResponseAsync_AddressOnASource_IsFetchedFromIt()
     {
-        var server = _harness.AddSource("a").OnStatus("/Zooid/Metadata/Images/1/Primary/0", HttpStatusCode.OK, "img");
+        var server = _harness.AddSource("a").OnStatus("/Zooid/Peer/Items/1/Images/Primary/0", HttpStatusCode.OK, "img");
         _harness.AddSource("b");
 
-        using var response = await _harness.Source.GetImageResponseAsync("https://a.example/Zooid/Metadata/Images/1/Primary/0", CancellationToken.None);
+        using var response = await _harness.Source.GetImageResponseAsync("https://a.example/Zooid/Peer/Items/1/Images/Primary/0", CancellationToken.None);
 
         Assert.Equal("img", await response.Content.ReadAsStringAsync());
         Assert.Null(Assert.Single(server.Seen).Authorization);

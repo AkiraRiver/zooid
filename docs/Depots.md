@@ -59,7 +59,7 @@ Each title gets a score from 0 to 1, made of three parts.
 | **Watching** | 0.4 | How many of the source's users played each file of the title in the last 30 days, added up, and divided by the count of the most watched title |
 | **Random** | 0.1 | A draw for each title that changes on the 1st of each month |
 
-The source answers the plays through `POST /zooid/content/plays`. It counts every one of its users, but answers only items it offers this server that the **Plays as** user can see. A source that cannot be asked counts its titles as unwatched for that run.
+The source answers the plays through `POST /zooid/peer/plays`. It counts every one of its users, but answers only items it offers this server that the **Plays as** user can see. A source that cannot be asked counts its titles as unwatched for that run.
 
 The part that weighs most in a title's score is why it is held, shown as **New**, **Watching**, or **Random** on the **Storage** page. A tie goes to **Watching**, then **New**.
 
@@ -94,7 +94,7 @@ Before each file, the pool cache makes room for it. It drops its own files, lowe
 
 **Fill pool cache** is a scheduled task under **Zooid** in Jellyfin's **Scheduled Tasks**. It runs every day at 6:00 by default, and the schedule can be changed there. The task shows only on a holder with content sync on. Each run adds up to **Files per run** and **Size per run (GB)**, so the pool cache fills a bounded amount each run, and the next run picks up where it stopped.
 
-1. **Holdings.** The holder asks each of its connections what its pool cache holds, through `POST /zooid/depot/holdings`. It sends a vouch from each source it pulls content from, and each holder answers only titles from this server and from those sources. A connection that cannot be asked keeps what it last answered. Every server also reads holdings on each **Sync content** run, in its **Read pool holdings** step, so a play can find a holder without asking.
+1. **Holdings.** The holder asks each of its connections what its pool cache holds, through `POST /zooid/peer/depot/holdings`. It sends a vouch from each source it pulls content from, and each holder answers only titles from this server and from those sources. A connection that cannot be asked keeps what it last answered. Every server also reads holdings on each **Sync content** run, in its **Read pool holdings** step, so a play can find a holder without asking.
 2. **Tidy.** On a holder, part files cut short and files the index does not list are deleted from the pool's folder. A part file kept for **Monthly data** stays.
 3. **Plan.** The holder scores its titles and plans the spread.
 4. **Drops.** The titles the plan gives up are dropped.
@@ -129,7 +129,7 @@ A marker file, `zooid-pool.id`, ties the pool cache's folder to its drive. Its v
 While it is offline, the pool cache reads as **Storage offline**, never as empty.
 
 * Nothing is filled, dropped, or tidied.
-* `POST /zooid/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
+* `POST /zooid/peer/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
 * The **Storage** page shows "Storage offline. Plug the pool cache's drive back in to fill and serve it."
 * Each **Fill pool cache** run logs a warning that the pool cache's storage is offline.
 
@@ -179,7 +179,7 @@ These limits apply whether or not **Allow linking** is on. On a holder, the **Li
 * **The holder checks the permit with the source's key.** A permit for another connection, another file, or one that ran out is refused with `403`. A holder must be connected to the source to check its permits, which it is since it filled the file from there.
 * **The holder's own offered libraries do not matter.** A connection reads a pool file with the source's permit, whatever the holder offers it.
 * **The source decides every play.** A holder stands in only when the link's own server allows that play for that viewer. So **Allow linking**, **Honor remote bitrate limits**, and the source's per-user rules hold for a play from a holder too. The source is asked even when this server already takes all the streams it can from it.
-* **Holdings name only shared sources.** `POST /zooid/depot/holdings` answers any accepted connection that is on. It names only titles whose source is the caller, or a source whose vouch the caller sends, each by its source's server ID and title folder path.
+* **Holdings name only shared sources.** `POST /zooid/peer/depot/holdings` answers any accepted connection that is on. It names only titles whose source is the caller, or a source whose vouch the caller sends, each by its source's server ID and title folder path.
 * **Each source vouches for the caller.** A vouch is a source's signed word, good for one hour, that the caller is its accepted connection that is on. A source gives a vouch only to the connection it is about, so nobody can ask a source who else it is connected to.
 * **The holder checks each vouch itself.** A vouch counts only when its source is one of the holder's own connections that is on, it is signed with that source's signing key, it is about the caller, and it has not run out. The holder calls no source, so a source that is down holds up nothing. A caller that names a server it is not connected to learns nothing held from it.
 * **Vouches are kept until 10 minutes before they run out.** The caller asks each source it pulls content from for a new vouch when the one it has is that close to its end. A source that cannot be reached then gives no vouch, so its titles are left out until it answers. A source that disconnects a caller or turns it off gives it no new vouch, so the caller loses that source's titles within the hour.
@@ -219,6 +219,6 @@ The **Statistics** page shows the pool space of this server and of each connecti
 ## Limitations
 
 * **The source must answer.** A holder stands in only while the link's own server can give the file's piece list, or gave it in the last 10 minutes.
-* **Only links fill.** A holder fills only titles in its own libraries mapped as **Link**, which hold video only.
+* **Only links fill.** A holder fills only titles in its own libraries mapped as **Link**, which hold video and songs only.
 * **Each holder plans from what it knows.** Holders that link different titles, or know different connections, can plan different spreads.
 * **No downloads.** Jellyfin's **Download** button and the media probe never read from a holder.

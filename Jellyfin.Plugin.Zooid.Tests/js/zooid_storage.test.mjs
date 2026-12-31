@@ -69,8 +69,8 @@ var DEN = { Key: 'den', Name: 'Den', Url: 'u', Identity: { Accepted: true }, Mod
 function storageAnswer(counts) {
     return function (options) {
         var url = String(options.url);
-        if (url.indexOf('Zooid/LibraryStorage') === 0) return Promise.resolve(counts);
-        if (url === 'Zooid/LinkCache') return Promise.resolve({ Enabled: false });
+        if (url.indexOf('Zooid/Sync/Content/Libraries') === 0) return Promise.resolve(counts);
+        if (url === 'Zooid/Cache/Links') return Promise.resolve({ Enabled: false });
         return Promise.resolve({ Items: [], TotalCount: 0 });
     };
 }
@@ -235,14 +235,14 @@ test('the library editor shows Link cache and Always keep only for Link, and the
 test('the Content table loads the rows of the picked server, and the cache bar shows how much of the link cache is used while a library links', async function () {
     function answer(cache) {
         return function (options) {
-            if (String(options.url) === 'Zooid/LinkCache') return Promise.resolve(cache);
-            if (String(options.url).indexOf('Zooid/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
+            if (String(options.url) === 'Zooid/Cache/Links') return Promise.resolve(cache);
+            if (String(options.url).indexOf('Zooid/Sync/Content/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
             return Promise.resolve([]);
         };
     }
     var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, UsedBytes: 1073741824, LimitBytes: 4294967296 }) });
     assert.equal(hidden(on.view, 'storageItemsSection'), false);
-    var items = on.page.requests.find(function (r) { return String(r.url).indexOf('Zooid/Items?') === 0; });
+    var items = on.page.requests.find(function (r) { return String(r.url).indexOf('Zooid/Sync/Content/Items?') === 0; });
     assert.ok(items, 'the table asks for the rows');
     assert.match(String(items.url), /serverKey=den/);
     assert.equal(hidden(on.view, 'storageCacheLine'), false);
@@ -302,10 +302,10 @@ test('with a pool share the bar shows both caches, the Pool cache section lists 
     function answer(pool) {
         return function (options) {
             var url = String(options.url);
-            if (url === 'Zooid/LinkCache') return Promise.resolve({ Enabled: true, UsedBytes: 1073741824, LimitBytes: 4294967296 });
-            if (url === 'Zooid/PoolCache') return Promise.resolve(pool);
-            if (url.indexOf('Zooid/PoolCache/Titles') === 0) return Promise.resolve({ Items: [{ TitleId: 't', Name: 'Bluey', Source: 'Den', Reason: 'Watching', Bytes: 10 }], TotalCount: 1 });
-            if (url.indexOf('Zooid/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
+            if (url === 'Zooid/Cache/Links') return Promise.resolve({ Enabled: true, UsedBytes: 1073741824, LimitBytes: 4294967296 });
+            if (url === 'Zooid/Cache/Pool') return Promise.resolve(pool);
+            if (url.indexOf('Zooid/Cache/Pool/Titles') === 0) return Promise.resolve({ Items: [{ TitleId: 't', Name: 'Bluey', Source: 'Den', Reason: 'Watching', Bytes: 10 }], TotalCount: 1 });
+            if (url.indexOf('Zooid/Sync/Content/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
             return Promise.resolve([]);
         };
     }
@@ -316,7 +316,7 @@ test('with a pool share the bar shows both caches, the Pool cache section lists 
     assert.match(meter, /2 GB of 4 GB used/);
     assert.equal(hidden(on.view, 'storagePoolSection'), false);
     assert.equal(hidden(on.view, 'storagePoolOffline'), true);
-    assert.ok(on.page.requests.some(function (r) { return String(r.url).indexOf('Zooid/PoolCache/Titles') === 0; }));
+    assert.ok(on.page.requests.some(function (r) { return String(r.url).indexOf('Zooid/Cache/Pool/Titles') === 0; }));
     var table = on.view.querySelector('#storagePoolTableContainer').textContent;
     assert.match(table, /NewWatchingRandom/);
     assert.match(table, /1 item/);

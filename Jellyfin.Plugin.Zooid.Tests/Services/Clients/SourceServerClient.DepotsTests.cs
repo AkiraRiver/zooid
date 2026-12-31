@@ -117,12 +117,12 @@ public sealed class SourceServerClientDepotsTests
     [Fact]
     public async Task OpenPoolFileAsync_SendsViewerAndRange()
     {
-        var server = new ClientStubServer().OnStatus(SourceServerClient.PoolFilePath + "5-abc", HttpStatusCode.PartialContent, "x");
+        var server = new ClientStubServer().OnStatus(SourceServerClient.PoolFilePath("5-abc"), HttpStatusCode.PartialContent, "x");
         using var client = server.Client();
 
         using var answer = await client.OpenPoolFileAsync("5-abc", "123.p_1-x", "viewer1", "bytes=0-9", head: false);
 
-        var seen = Assert.Single(server.To(SourceServerClient.PoolFilePath + "5-abc"));
+        var seen = Assert.Single(server.To(SourceServerClient.PoolFilePath("5-abc")));
         Assert.Equal(HttpStatusCode.PartialContent, answer.StatusCode);
         Assert.Equal("?permit=123.p_1-x&viewerId=viewer1", seen.Query);
         Assert.Equal("bytes=0-9", seen.Header("Range"));

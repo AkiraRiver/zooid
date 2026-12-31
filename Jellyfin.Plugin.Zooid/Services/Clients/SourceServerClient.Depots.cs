@@ -16,13 +16,13 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 public partial class SourceServerClient
 {
     /// <summary>The route a holder answers its pool cache on.</summary>
-    public const string HoldingsPath = "/Zooid/Depot/Holdings";
+    public const string HoldingsPath = "/Zooid/Peer/Depot/Holdings";
 
     /// <summary>The route a holder serves a pool file on, by File ID.</summary>
-    public const string PoolFilePath = "/Zooid/Depot/File/";
+    public static string PoolFilePath(string fileId) => "/Zooid/Peer/Depot/Items/" + Uri.EscapeDataString(fileId) + "/File";
 
     /// <summary>The route a source answers recent plays on.</summary>
-    public const string PlaysPath = "/Zooid/Content/Plays";
+    public const string PlaysPath = "/Zooid/Peer/Plays";
 
     /// <summary>
     /// Reads what the connected server's pool cache holds from this server and from the sources that vouched for this server.
@@ -102,7 +102,7 @@ public partial class SourceServerClient
         ArgumentException.ThrowIfNullOrEmpty(fileId);
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrEmpty(permit);
-        var path = PoolFilePath + Uri.EscapeDataString(fileId) + "?permit=" + Uri.EscapeDataString(permit)
+        var path = PoolFilePath(fileId) + "?permit=" + Uri.EscapeDataString(permit)
             + (string.IsNullOrEmpty(viewerId) ? string.Empty : "&viewerId=" + Uri.EscapeDataString(viewerId));
         return await SendPeerStreamAsync(path, range, head, cancellationToken).ConfigureAwait(false);
     }

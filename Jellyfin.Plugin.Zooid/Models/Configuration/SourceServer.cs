@@ -123,6 +123,14 @@ public class SourceServer
     /// <summary>Gets or sets a value indicating whether the connection carries People.</summary>
     public bool SyncPeople { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets the IDs of this server's users whose history that server may read and change. Empty, as it starts, offers nobody.
+    /// </summary>
+    public List<string> HistoryUserIds { get; set; } = new();
+
+    /// <summary>Gets or sets the users that server offers whose history is synced with a user here.</summary>
+    public List<HistoryMatch> HistoryMatches { get; set; } = new();
+
     /// <summary>Gets or sets a value indicating whether that server names this one as its manager, as it last said.</summary>
     public bool ManagedHere { get; set; }
 

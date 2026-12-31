@@ -48,10 +48,10 @@ export function createMetadataSyncTableModule(ctx, kit) {
         name: 'Metadata',
         prefix: 'metadata',
         containerId: 'metadataSyncItemsTableContainer',
-        listEndpoint: 'MetadataItems',
-        statusEndpoint: 'MetadataStatus',
-        itemsEndpoint: 'MetadataItems',
-        retryEndpoint: 'MetadataItems/Queue',
+        listEndpoint: 'Sync/Metadata/Items',
+        statusEndpoint: 'Sync/Metadata/Status',
+        itemsEndpoint: 'Sync/Metadata/Items',
+        retryEndpoint: 'Sync/Metadata/Items/Queue',
         modalId: 'metadataSyncItemDetailModal',
         modalButtonPrefix: 'btnMetadataSyncModal',
         tasks: {
@@ -118,7 +118,7 @@ export function createMetadataSyncTableModule(ctx, kit) {
             });
         },
         statusRequest: function(item, status) {
-            return { endpoint: 'MetadataItems/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } };
+            return { endpoint: 'Sync/Metadata/Items/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } };
         },
         methods: {
             showDetail: function(item) {
@@ -131,7 +131,7 @@ export function createMetadataSyncTableModule(ctx, kit) {
                 // lands after the modal was closed, is dropped instead of showing the wrong item.
                 var seq = ++self._detailSeq;
 
-                ZooidShared.apiRequest('MetadataItems/' + itemId).then(function(item) {
+                ZooidShared.apiRequest('Sync/Metadata/Items/' + itemId).then(function(item) {
                     if (seq !== self._detailSeq) return;
                     if (!item) {
                         ZooidShared.syncStatus(t.tr('ErrorItemNotFound'), true);

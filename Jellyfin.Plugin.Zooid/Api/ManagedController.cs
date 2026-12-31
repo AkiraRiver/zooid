@@ -26,7 +26,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequiresElevation")]
-[Route("Zooid/Managed")]
+[Route("Zooid/Connections/{serverId}/Managed")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ManagedController : ControllerBase
 {
@@ -58,7 +58,7 @@ public class ManagedController : ControllerBase
     /// <param name="serverId">The managed server's ID.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>What it shows, 403 when it does not name this server as its manager, 404 for no such connection, or 502 when it failed.</returns>
-    [HttpGet("{serverId}")]
+    [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -76,7 +76,7 @@ public class ManagedController : ControllerBase
     /// <param name="cache">The cache settings.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>204, 404 for no such connection, or 502 with the managed server's reason.</returns>
-    [HttpPost("{serverId}/Cache")]
+    [HttpPost("Cache")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
@@ -93,7 +93,7 @@ public class ManagedController : ControllerBase
     /// <param name="edit">The edit.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>204, 404 for no such connection here, or 502 with the managed server's reason.</returns>
-    [HttpPost("{serverId}/Connections/{peerId}")]
+    [HttpPost("Connections/{peerId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
@@ -109,7 +109,7 @@ public class ManagedController : ControllerBase
     /// <param name="peerId">The connection's server ID there.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The libraries, 404 for no such connection here, or 502 with the managed server's reason.</returns>
-    [HttpGet("{serverId}/Connections/{peerId}/Libraries")]
+    [HttpGet("Connections/{peerId}/Libraries")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]

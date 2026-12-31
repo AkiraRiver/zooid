@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 public partial class SourceServerClient
 {
     /// <summary>The route a server answers its manager on.</summary>
-    public const string ManagePath = "/Zooid/Manage";
+    public const string ManagePath = "/Zooid/Peer/Manage";
 
     /// <summary>
     /// Reads what the connected server shows its manager.

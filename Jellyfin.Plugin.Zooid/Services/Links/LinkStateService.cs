@@ -64,7 +64,7 @@ public static class LinkStateService
             PendingType = requiresApproval ? PendingType.Download : null
         };
 
-        if (files.IsCurrent(linkPath, sourceItemId))
+        if (files.IsCurrent(linkPath, sourceItemId, LinkPaths.IsSong(sourcePath)))
         {
             row.Status = SyncStatus.Synced;
             row.PendingType = null;
@@ -162,7 +162,7 @@ public static class LinkStateService
             return row;
         }
 
-        var current = !string.IsNullOrEmpty(row.LocalPath) && files.IsCurrent(row.LocalPath, row.SourceItemId);
+        var current = !string.IsNullOrEmpty(row.LocalPath) && files.IsCurrent(row.LocalPath, row.SourceItemId, LinkPaths.IsSong(row.SourcePath));
         var hasNfo = !string.IsNullOrEmpty(row.LocalPath) && File.Exists(LinkNfo.PathFor(row.LocalPath));
 
         // Recording this plugin's .nfo makes a later removal count as the user's choice.
@@ -179,7 +179,7 @@ public static class LinkStateService
             row.StatusDate = DateTime.UtcNow;
             row.Reason = null;
         }
-        else if (row.Status == SyncStatus.Synced && (!current || (!hasNfo && !LinkNfo.Recorded(row))))
+        else if (row.Status == SyncStatus.Synced && (!current || (!hasNfo && !LinkNfo.Recorded(row) && !LinkPaths.IsSong(row.SourcePath))))
         {
             // Missing, stale, or never given its .nfo, and writing it again is cheap.
             row.Status = SyncStatus.Queued;

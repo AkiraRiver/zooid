@@ -109,7 +109,7 @@ async function openPage(opts) {
         }
         if (options.url === 'Library/VirtualFolders') return Promise.resolve([{ ItemId: 'lib1', Name: 'Films', Locations: ['/media/films'] }, { ItemId: 'lib2', Name: 'Shows', Locations: ['/media/shows', '/media/shows2'] }]);
         if (options.url === 'Users') return Promise.resolve([{ Id: 'u1', Name: 'Ana' }]);
-        if (options.url === 'Zooid/GetSourceLibraries') return Promise.resolve([{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }, { Id: 'their2', Name: 'Series', Locations: ['/srv/series'] }]);
+        if (options.url === 'Zooid/Config/SourceLibraries') return Promise.resolve([{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }, { Id: 'their2', Name: 'Series', Locations: ['/srv/series'] }]);
         return Promise.resolve({ Status: 200, Message: 'Done.' });
     };
     var mod = await loadScript('zooid_connections.js');
@@ -469,7 +469,7 @@ test('a failed read of their libraries offers to try again, and a retry draws th
     var calls = 0;
     var opened = await openPage({
         routes: {
-            'POST Zooid/GetSourceLibraries': function () {
+            'POST Zooid/Config/SourceLibraries': function () {
                 calls++;
                 return calls === 1 ? Promise.reject(new Error('down')) : [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }];
             }
@@ -524,7 +524,7 @@ test('a connection that takes the default libraries hides its own list and saves
 test('a mapping card ticks every folder not left out, saves an unticked folder as left out, and ticks every folder of a library it moves to', async function () {
     var opened = await openPage({
         routes: {
-            'POST Zooid/GetSourceLibraries': [
+            'POST Zooid/Config/SourceLibraries': [
                 { Id: 'their1', Name: 'Movies', Locations: ['/srv/movies', '/srv/movies2'] },
                 { Id: 'their2', Name: 'Series', Locations: ['/srv/series', '/srv/series2'] }
             ]
@@ -648,7 +648,7 @@ test('mappingsToSave leaves out the unticked folders their library still has, ta
 test('a mapping card leaves a left out folder unticked and ticks a folder their library added after it was saved', async function () {
     var opened = await openPage({
         edit: function (c) { var m = c.Servers[0].LibraryMappings[0]; m.SourceFolders = ['/srv/movies', '/srv/old']; m.ExcludedSourceFolders = ['/srv/old']; },
-        routes: { 'POST Zooid/GetSourceLibraries': [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/old', '/srv/movies', '/srv/movies-new'] }] }
+        routes: { 'POST Zooid/Config/SourceLibraries': [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/old', '/srv/movies', '/srv/movies-new'] }] }
     });
     var editor = await openEditor(opened, 'Den');
     await settle(30);
@@ -700,4 +700,63 @@ test('the editor shows where the connection last called from and that the addres
     assert.match(den.textContent, /Last called from 203\.0\.113\.7, .+\. The address lock refused it\./);
     var loft = await openEditor(opened, 'Loft');
     assert.doesNotMatch(loft.textContent, /Last called from/);
+});
+
+// withHistory
+// Turns history sync on, with Ana offered to Den and one of Den's users matched with Ana.
+function withHistory(stored) {
+    stored.EnableHistorySync = true;
+    stored.Servers[0].HistoryUserIds = ['u1'];
+    stored.Servers[0].HistoryMatches = [{ SourceUserId: 't1', SourceUserName: 'Tess', LocalUserId: 'u1' }];
+}
+
+test('History lists the users Den offers, and saves who is offered and matched', async function () {
+    var routes = {};
+    routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [{ Id: 't1', Name: 'Tess' }, { Id: 't2', Name: 'Tom' }];
+    var opened = await openPage({ edit: withHistory, routes: routes });
+    var side = await openEditor(opened, 'Den');
+    assert.equal(field(side, 'Tess').value, 'u1');
+    assert.equal(field(side, 'Tom').value, '');
+    type(field(side, 'Tess'), '');
+    type(field(side, 'Tom'), 'u1');
+    button(side, 'Save').click();
+    await settle(30);
+    assert.deepEqual(opened.stored().Servers[0].HistoryUserIds, ['u1']);
+    assert.deepEqual(opened.stored().Servers[0].HistoryMatches, [{ SourceUserId: 't2', SourceUserName: 'Tom', LocalUserId: 'u1' }]);
+});
+
+test('History keeps the matches when Den does not answer, and lets one no longer offered be cleared', async function () {
+    var routes = {};
+    routes['GET Zooid/Sync/History/Users/' + DEN_ID] = function () { return Promise.reject(new Error('down')); };
+    var opened = await openPage({ edit: withHistory, routes: routes });
+    var side = await openEditor(opened, 'Den');
+    type(field(side, 'Name'), 'Den two');
+    button(side, 'Save').click();
+    await settle(30);
+    assert.equal(opened.stored().Servers[0].Name, 'Den two');
+    assert.equal(opened.stored().Servers[0].HistoryMatches.length, 1);
+
+    routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [];
+    opened = await openPage({ edit: withHistory, routes: routes });
+    side = await openEditor(opened, 'Den');
+    type(field(side, 'Tess'), '');
+    button(side, 'Save').click();
+    await settle(30);
+    assert.deepEqual(opened.stored().Servers[0].HistoryMatches, []);
+});
+
+test('History refuses one user here matched twice, and is left out while history sync is off', async function () {
+    var routes = {};
+    routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [{ Id: 't1', Name: 'Tess' }, { Id: 't2', Name: 'Tom' }];
+    var opened = await openPage({ edit: withHistory, routes: routes });
+    var side = await openEditor(opened, 'Den');
+    type(field(side, 'Tom'), 'u1');
+    button(side, 'Save').click();
+    await settle(30);
+    assert.equal(opened.saves.length, 0);
+
+    opened = await openPage({ routes: routes });
+    side = await openEditor(opened, 'Den');
+    assert.equal(field(side, 'Tess'), null);
+    assert.equal(sent(opened, 'GET', 'Zooid/Sync/History').length, 0);
 });

@@ -134,7 +134,7 @@ public sealed class ConfigurationControllerTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("Everything")]
-    [InlineData("History")]
+    [InlineData("Playlists")]
     [InlineData("Content ")]
     [InlineData("")]
     [InlineData(null)]
@@ -191,8 +191,8 @@ public sealed class ConfigurationControllerTests : IDisposable
     /// False: a signed in user without elevation could reset the sync database.
     /// </summary>
     [Theory]
-    [InlineData(nameof(ConfigurationController.RunTask), "POST", "Tasks/{taskKey}/Run")]
-    [InlineData(nameof(ConfigurationController.Reset), "POST", "Reset/{table}")]
+    [InlineData(nameof(ConfigurationController.RunTask), "POST", "Config/Tasks/{taskKey}/Run")]
+    [InlineData(nameof(ConfigurationController.Reset), "POST", "Config/Tables/{table}/Reset")]
     public void Route_RequiresElevation(string action, string verb, string template)
     {
         ControllerRouteAssert.Elevated(typeof(ConfigurationController), action, verb, template);

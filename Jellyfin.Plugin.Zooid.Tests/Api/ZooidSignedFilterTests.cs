@@ -63,7 +63,7 @@ public sealed class ZooidSignedFilterTests : IDisposable
         var (host, _) = await ConnectedAsync();
         var http = new DefaultHttpContext();
         http.Request.Method = "GET";
-        http.Request.Path = "/Zooid/Content/Pieces/x";
+        http.Request.Path = "/Zooid/Peer/Items/x/Pieces";
         var executing = Executing(http);
         var ran = false;
 
@@ -339,11 +339,11 @@ public sealed class ZooidSignedFilterTests : IDisposable
 
     private (DefaultHttpContext Http, string Nonce) SignedContext(ConnectNode host, ConnectNode caller)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, host.Url + "/Zooid/Content/Pieces/x");
+        var request = new HttpRequestMessage(HttpMethod.Get, host.Url + "/Zooid/Peer/Items/x/Pieces");
         var nonce = caller.Signer.Sign(request, caller.Directory.Find(host.ServerId)!, Array.Empty<byte>());
         var http = new DefaultHttpContext();
         http.Request.Method = "GET";
-        http.Request.Path = "/Zooid/Content/Pieces/x";
+        http.Request.Path = "/Zooid/Peer/Items/x/Pieces";
         http.Connection.RemoteIpAddress = IPAddress.Loopback;
         foreach (var header in request.Headers)
         {

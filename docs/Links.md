@@ -25,7 +25,7 @@ http://127.0.0.1:{port}{base URL}/zooid/videos/{id}?k={secret}
 
 No credential for the source is ever written into a file. When someone presses play, the linking server asks the source whether the play is allowed, then streams the file from the source with seeks passed through as byte ranges. Direct play, direct stream, and transcoding all work on the linking server, and the client never sees the link's address. The source can also transcode, and then the linking server only passes the result on. See [Transcoding on the Source](#transcoding-on-the-source).
 
-The path has a `videos` segment since other plugins hold an answer in memory while they look for a page to change, and most leave out paths with that segment. A link that points at `/zooid/link/` still plays, since that address sends its caller on to this one, and the next **Sync content** run writes it again.
+The path has a `videos` segment since other plugins hold an answer in memory while they look for a page to change, and most leave out paths with that segment. A song's link holds `/zooid/audio/` in its place. A link that points at `/zooid/link/` still plays, since that address sends its caller on to this one, and the next content scan updates it.
 
 ## Setting Up
 
@@ -57,7 +57,17 @@ Map the source's libraries under **Library mappings** on its connection on the *
 
 Links are written by **Sync content** like any other file, with the same **New files** approval and the same library filter. A link has the copy's name with only the extension swapped, so `Film (2020) - 4K.mkv` on the source becomes `Film (2020) - 4K.strm`. When the source sends live changes, a file added there is linked as the change arrives, one link for each version, without waiting for a run.
 
-Only video is linked, meaning movies, episodes, videos, music videos, and trailers. Audio, books, and anything else in a Link mapping is copied, since Jellyfin serves any other `.strm` as a plain file.
+Video and songs are linked, meaning movies, episodes, videos, music videos, trailers, and music. Audiobooks, books, and anything else in a Link mapping is copied, since Jellyfin sends an audiobook's `.strm` to the player as a plain file. A file already copied stays a copy when its mapping changes to **Link**.
+
+### Songs
+
+A song is linked only when the library here is a **Music** library. In any other type of library it is copied.
+
+* **Details.** Jellyfin reads a song's artist, album, and track number from tags inside the file, which a `.strm` does not have. The linking server takes them from the source about 20 seconds after the link is added, then has Jellyfin fill in the album from its songs.
+* **Cover.** The cover inside a song is taken from the source while **Take link images from the source** is on.
+* **Volume leveling.** A song takes the value its source measured. Jellyfin cannot measure one through a link.
+* **Lyrics.** Lyrics inside a song's file do not show on its link.
+* **Limits.** All the songs one viewer plays count as one stream, so an album plays through under a limit of 1.
 
 !!! tip "When the source does not allow linking"
     Files added to a Link mapping wait, and the server log says the source does not offer links. Once the source allows linking, the next scan links them.
@@ -121,7 +131,7 @@ A file in the link cache always plays from the cache. A file not yet cached is q
 
 ### On the Source
 
-The source counts a stream from the first request until 90 seconds after the last one ends, so pauses and seeks never count twice. Each viewer and item is one stream. A link cache download counts as no stream, and a media probe counts as none either.
+The source counts a stream from the first request until 90 seconds after the last one ends, so pauses and seeks never count twice. Each viewer and item is one stream, and all of a viewer's songs are one stream. A link cache download counts as no stream, and a media probe counts as none either.
 
 * **Link streams at once** limits all the streams one linking server holds. A play past it is refused with "the source allows *n* link streams at once and all are in use".
 * The limit is checked when play is pressed, and again under one lock as the stream opens, so two plays at the same moment cannot pass it together. The play that loses fails over to another server that holds the file, as in [When the Source Cannot Stream](#when-the-source-cannot-stream).
@@ -413,8 +423,8 @@ The link cache logs why a file was not cached:
 * **Every byte passes through the linking server.** Clients only know that server, so it relays what the source sends. It needs the bandwidth for each play, both down and up.
 * **The first look at a subtitle takes the source a moment**, since Jellyfin reads the whole file there to extract it, as it does for a viewer on the source itself. It is kept after that.
 * **A source must be up.** A link cannot play while its source is unreachable, unless another server it pulls from holds the same file or the file is in the link cache.
-* **Clients must ask before they stream.** Clients that open a stream without first asking Jellyfin for playback are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not. A client that asks first but streams with no token plays only with [Compatibility Mode](#compatibility-mode).
+* **Clients must ask before they stream video.** Clients that open a video stream without first asking Jellyfin for playback are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not. A client that asks first but streams with no token plays only with [Compatibility Mode](#compatibility-mode).
 * **Two viewers transcoding one link at once on the linking server** are both checked by the source, but their reads count under the viewer seen most recently, since Jellyfin's ffmpeg reads a link without saying who for. Direct play is streamed, counted, and limited for each viewer. Turn off **Stream direct play of links per user** for a player that cannot direct play links with it on.
 * **A version over the bitrate limit is refused**, even with **Transcode for links** on.
 * **Trickplay and chapter images** are only what the source made, and need **Take link images from the source** on.
-* **Only video is linked.** Audio and books in a Link mapping are copied.
+* **Only video and songs are linked.** Audiobooks and books in a Link mapping are copied, and so are songs outside a **Music** library.

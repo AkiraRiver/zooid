@@ -9,6 +9,26 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// </summary>
 public sealed class LinkSessionsTests
 {
+    /// <summary>
+    /// A viewer's songs share one stream, and each video is its own.
+    /// True: the next song of an album opens under a limit of one stream, while a film beside it is refused.
+    /// False: a song that just ended would refuse the next one for 90 seconds.
+    /// </summary>
+    [Fact]
+    public void CountedAs_SongsShareOneStream()
+    {
+        var sessions = new LinkSessions();
+        using var first = sessions.TryOpen("peer", "viewer", LinkSessions.CountedAs(Guid.NewGuid(), "/m/01.flac"), 1, out var began);
+        using var next = sessions.TryOpen("peer", "viewer", LinkSessions.CountedAs(Guid.NewGuid(), "/m/02.mp3"), 1, out var beganNext);
+        var film = sessions.TryOpen("peer", "viewer", LinkSessions.CountedAs(Guid.NewGuid(), "/m/Film.mkv"), 1);
+
+        Assert.NotNull(first);
+        Assert.NotNull(next);
+        Assert.Null(film);
+        Assert.Equal((true, false), (began, beganNext));
+        Assert.Equal(1, sessions.CountForPeer("peer"));
+    }
+
     private const string User = "viewer-1";
     private const string Other = "viewer-2";
     private static readonly Guid Item = Guid.Parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");

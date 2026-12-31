@@ -2,7 +2,7 @@
 
 ![Zooid](https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/banner.svg)
 
-Zooid is a Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, and **People** across them, on a schedule and as changes happen.
+Zooid is a Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, **People**, and the **History** of chosen users across them, on a schedule and as changes happen.
 
 !!! warning "Use at your own risk"
     This plugin modifies live data on your Jellyfin server. While extensively tested, I maintain this plugin for my personal use case and I do not account for every server configuration. **Always maintain backups of your Jellyfin data and configuration.** By using this plugin, you accept full responsibility for any data loss or issues that may occur.
@@ -28,11 +28,12 @@ A connection's place in the **Connections** table is its rank. For metadata and 
 | Syncs | Leaves alone |
 | :--- | :--- |
 | Files, as copies or as links that stream from the source | Users, passwords, and API keys, which never cross between servers |
-| Metadata and images, with the newest edit winning | Each user's watch state, favorites, and playlists |
+| Metadata and images, with the newest edit winning | Playlists, and the history of every user who is not matched |
 | People, with their bios and images | Jellyfin's own settings and plugins |
+| [History](History.md) and favorites, for the users both admins choose | Ratings users give, and their display settings |
 | Collections a library syncs by, mirrored with the copies here | Anything in a library a connection is not offered |
 
-Each connection turns **Content**, **Metadata**, and **People** on or off for itself under **Sync types**.
+Each connection turns **Content**, **Metadata**, and **People** on or off for itself under **Sync types**. History has its own list of users on each connection.
 
 ## Setups
 

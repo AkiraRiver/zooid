@@ -148,7 +148,7 @@ public sealed class LinkPolicy
         }
 
         // A running stream is not a new one, so seeking never trips a limit.
-        if (watching && !_sessions.IsActive(peer.Key, viewerId, item.Id))
+        if (watching && !_sessions.IsActive(peer.Key, viewerId, LinkSessions.CountedAs(item.Id, item.Path)))
         {
             if (peer.LinkMaxStreams > 0 && _sessions.CountForPeer(peer.Key) >= peer.LinkMaxStreams)
             {

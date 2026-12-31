@@ -47,6 +47,31 @@ public sealed class LinkPathsTests
     }
 
     /// <summary>
+    /// A song is linked only into a Music library, and an audiobook or a book never is.
+    /// True: Jellyfin reads each song's .strm as a song it streams.
+    /// False: Jellyfin would send a .strm to the player as it is, with the link's secret inside.
+    /// </summary>
+    /// <param name="type">The source item's type.</param>
+    /// <param name="path">The source file's path.</param>
+    /// <param name="music">Whether the library here is a Music library.</param>
+    /// <param name="expected">Whether it can be a link.</param>
+    [Theory]
+    [InlineData(BaseItemDto_Type.Audio, "/src/Album/01.flac", true, true)]
+    [InlineData(BaseItemDto_Type.Audio, "/src/Album/01.MP3", true, true)]
+    [InlineData(BaseItemDto_Type.Audio, "/src/Album/01.flac", false, false)]
+    [InlineData(BaseItemDto_Type.Audio, "/src/Album/01.mid", true, false)]
+    [InlineData(BaseItemDto_Type.Audio, null, true, false)]
+    [InlineData(BaseItemDto_Type.AudioBook, "/src/Book/01.mp3", true, false)]
+    [InlineData(BaseItemDto_Type.Book, "/src/Book.epub", true, false)]
+    [InlineData(BaseItemDto_Type.Movie, "/src/Film.mkv", false, true)]
+    public void CanLink_FollowsTheItemAndTheLibrary(BaseItemDto_Type type, string? path, bool music, bool expected)
+    {
+        var can = LinkPaths.CanLink(new BaseItemDto { Type = type, Path = path }, music);
+
+        Assert.Equal(expected, can);
+    }
+
+    /// <summary>
     /// A missing copy path has no link path.
     /// True: an item with no path is never given a link.
     /// False: a null path would throw, or an empty one would become a file named .strm.

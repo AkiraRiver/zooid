@@ -11,6 +11,7 @@ using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
@@ -31,7 +32,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 public sealed class LinkPlaybackFilterTests
 {
     private const string LinkPath = "/media/Film.strm";
-    private const string LinkUrl = "http://127.0.0.1:8096/Zooid/Link/aaaa?k=secret";
+    private const string LinkUrl = "http://127.0.0.1:8096/Zooid/Videos/aaaa?k=secret";
     private static readonly Guid User = Guid.Parse("11111111111111111111111111111111");
     private readonly Movie _movie = new() { Id = Guid.NewGuid(), Path = LinkPath };
     private readonly LinkFakeRegistry _registry = new LinkFakeRegistry().Add(new LinkEntry(LinkPath, "/media/Film.mkv", "aaaa", "a"));
@@ -480,6 +481,176 @@ public sealed class LinkPlaybackFilterTests
         Assert.False(ran);
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
         Assert.Empty(_access.Calls);
+    }
+
+    /// <summary>
+    /// A song link plays from the stream and file routes with no playback request first, by asking the source then.
+    /// True: a music player that goes straight to a song's file gets the song.
+    /// False: it would be told to press play again, or be sent the .strm and its secret.
+    /// </summary>
+    /// <param name="controller">The request's controller.</param>
+    /// <param name="action">The request's action.</param>
+    /// <param name="allowed">Whether the source allows the play.</param>
+    [Theory]
+    [InlineData("Audio", "GetAudioStream", true)]
+    [InlineData("Audio", "GetAudioStream", false)]
+    [InlineData("Library", "GetFile", true)]
+    [InlineData("Library", "GetFile", false)]
+    public async Task OnActionExecutionAsync_SongAskedForDirectly_AsksTheSource(string controller, string action, bool allowed)
+    {
+        if (!allowed)
+        {
+            _access.Answer(nameof(ILinkAccess.ChooseAsync), _ => Task.FromResult(new LinkChoice(null, "no")));
+        }
+
+        var filter = SongFilter(new Audio { Id = _movie.Id, Path = SongPath });
+        var context = Executing(controller, action, User);
+        context.HttpContext.Request.QueryString = new QueryString("?static=true");
+
+        var ran = await Run(filter, context);
+
+        Assert.False(ran);
+        Assert.Single(_access.Calls);
+        if (allowed)
+        {
+            Assert.Equal(User, Assert.IsType<LinkStreamResult>(context.Result).Grant.UserId);
+        }
+        else
+        {
+            Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
+        }
+    }
+
+    /// <summary>
+    /// An audiobook's .strm is refused on every route that could stream it.
+    /// True: a link's secret never reaches a player.
+    /// False: the player would receive the .strm's text.
+    /// </summary>
+    /// <param name="controller">The request's controller.</param>
+    /// <param name="action">The request's action.</param>
+    [Theory]
+    [InlineData("Audio", "GetAudioStream")]
+    [InlineData("UniversalAudio", "GetUniversalAudioStream")]
+    [InlineData("Videos", "GetVideoStream")]
+    [InlineData("MediaInfo", "GetPostedPlaybackInfo")]
+    [InlineData("Library", "GetFile")]
+    public async Task OnActionExecutionAsync_Audiobook_IsRefused(string controller, string action)
+    {
+        _grants.Grant("aaaa", User);
+        var context = Executing(controller, action, User);
+
+        var ran = await Run(SongFilter(new MediaBrowser.Controller.Entities.AudioBook { Id = _movie.Id, Path = SongPath }), context);
+
+        Assert.False(ran);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
+        Assert.Empty(_access.Calls);
+    }
+
+    /// <summary>
+    /// Every request Jellyfin goes on to answer for a song names the source that holds its address, whatever the player named.
+    /// True: Jellyfin streams and transcodes the song itself.
+    /// False: Jellyfin would read the .strm, and send its text and secret to the player.
+    /// </summary>
+    /// <param name="controller">The request's controller.</param>
+    /// <param name="action">The request's action.</param>
+    [Theory]
+    [InlineData("UniversalAudio", "GetUniversalAudioStream")]
+    [InlineData("MediaInfo", "GetPostedPlaybackInfo")]
+    [InlineData("Audio", "GetAudioStream")]
+    [InlineData("Videos", "GetVideoStream")]
+    [InlineData("DynamicHls", "GetHlsAudioSegment")]
+    public async Task OnActionExecutionAsync_Song_NamesTheSourceWithItsAddress(string controller, string action)
+    {
+        _grants.Grant("aaaa", User);
+        var context = Executing(controller, action, User);
+        context.ActionArguments["mediaSourceId"] = _movie.Id.ToString("N");
+
+        var ran = await Run(SongFilter(new Audio { Id = _movie.Id, Path = SongPath }), context);
+
+        Assert.True(ran);
+        Assert.Equal(LinkSongSource.IdFor(_movie.Id), context.ActionArguments["mediaSourceId"]);
+    }
+
+    /// <summary>
+    /// A song's .strm that holds a link's address but has no row is refused, and one that holds another address is not touched.
+    /// True: a link whose row is gone cannot be read for its secret, and a user's own .strm is left to Jellyfin.
+    /// False: Jellyfin would send the leftover .strm as it is.
+    /// </summary>
+    /// <param name="url">The address in the .strm.</param>
+    /// <param name="controller">The request's controller.</param>
+    /// <param name="passes">Whether the request goes through.</param>
+    [Theory]
+    [InlineData("http://127.0.0.1:8096/Zooid/Audio/aaaa?k=s", "Audio", false)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Audio/aaaa?k=s", "Videos", false)]
+    [InlineData("http://radio.example.com/live", "Audio", true)]
+    public async Task OnActionExecutionAsync_SongLinkWithNoRow_IsRefused(string url, string controller, bool passes)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "zooid-song-" + Guid.NewGuid().ToString("N") + ".strm");
+        File.WriteAllText(path, url);
+        try
+        {
+            var (library, stub) = InterfaceStub.Create<ILibraryManager>();
+            stub.Answer(nameof(ILibraryManager.GetItemById), _ => new Audio { Id = _movie.Id, Path = path });
+            var filter = new LinkPlaybackFilter(library, new LinkFakeRegistry(), _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance, Streamer());
+
+            var ran = await Run(filter, Executing(controller, controller == "Audio" ? "GetAudioStream" : "GetVideoStream", User));
+
+            Assert.Equal(passes, ran);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A song's playback answer offers one source, under the item's own ID and with no address.
+    /// True: the player plays the song and never sees the .strm or the link's secret.
+    /// False: the player could pick the .strm, or read the secret from the address.
+    /// </summary>
+    [Fact]
+    public async Task OnResultExecutionAsync_SongPlayback_OffersOnlyTheSong()
+    {
+        var own = new MediaSourceInfo { Id = _movie.Id.ToString("N"), Path = SongPath };
+        var song = new MediaSourceInfo { Id = LinkSongSource.IdFor(_movie.Id), Path = "http://127.0.0.1:8096/Zooid/Audio/aaaa?k=s", Protocol = MediaProtocol.Http, IsRemote = true };
+        var response = new PlaybackInfoResponse { MediaSources = new[] { own, song } };
+
+        await RunResult(SongFilter(new Audio { Id = _movie.Id, Path = SongPath }), new ObjectResult(response));
+
+        var left = Assert.Single(response.MediaSources);
+        Assert.Same(song, left);
+        Assert.Equal((_movie.Id.ToString("N"), null, 100L), (left.Id, left.Path, left.Size));
+    }
+
+    /// <summary>
+    /// A song asked for with no user is refused and no source is asked.
+    /// True: every play of a song belongs to a known user.
+    /// False: anyone could stream a linked song by its item ID.
+    /// </summary>
+    /// <param name="controller">The request's controller.</param>
+    /// <param name="action">The request's action.</param>
+    [Theory]
+    [InlineData("Audio", "GetAudioStream")]
+    [InlineData("Library", "GetFile")]
+    public async Task OnActionExecutionAsync_SongWithoutAUser_IsRefused(string controller, string action)
+    {
+        var context = Executing(controller, action, null);
+
+        var ran = await Run(SongFilter(new Audio { Id = _movie.Id, Path = SongPath }), context);
+
+        Assert.False(ran);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
+        Assert.Empty(_access.Calls);
+    }
+
+    private const string SongPath = "/media/01 Song.strm";
+
+    private LinkPlaybackFilter SongFilter(MediaBrowser.Controller.Entities.BaseItem item)
+    {
+        var (library, stub) = InterfaceStub.Create<ILibraryManager>();
+        stub.Answer(nameof(ILibraryManager.GetItemById), _ => item);
+        var registry = new LinkFakeRegistry().Add(new LinkEntry(SongPath, "/media/01 Song.flac", "aaaa", "a", 100));
+        return new LinkPlaybackFilter(library, registry, _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance, Streamer());
     }
 
     private async Task<bool> RunResult(LinkPlaybackFilter filter, ObjectResult result)

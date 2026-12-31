@@ -20,7 +20,7 @@ public partial class ConfigurationController
     /// <param name="cache">Gives the pool cache and its share of Cache size.</param>
     /// <param name="allowance">Counts this month's data.</param>
     /// <returns>The pool cache's state.</returns>
-    [HttpGet("PoolCache")]
+    [HttpGet("Cache/Pool")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PoolSummary> GetPoolCache([FromServices] LinkCache cache, [FromServices] PoolAllowance allowance)
     {
@@ -36,7 +36,7 @@ public partial class ConfigurationController
     /// <param name="skip">How many titles to pass over before the page starts.</param>
     /// <param name="take">The most titles the page holds, clamped to 200.</param>
     /// <returns>A page of titles with the total count.</returns>
-    [HttpGet("PoolCache/Titles")]
+    [HttpGet("Cache/Pool/Titles")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<PoolTitleRow>> GetPoolTitles(
         [FromServices] LinkCache cache,
@@ -72,7 +72,7 @@ public partial class ConfigurationController
     /// <param name="skip">How many rows to pass over before the page starts.</param>
     /// <param name="take">The most rows the page holds, clamped to 200.</param>
     /// <returns>A page of servers with the total count.</returns>
-    [HttpGet("PoolCache/Space")]
+    [HttpGet("Cache/Pool/Space")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<PoolSpaceRow>> GetPoolSpace(
         [FromServices] LinkCache cache,

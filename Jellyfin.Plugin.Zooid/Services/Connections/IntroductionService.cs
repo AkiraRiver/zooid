@@ -24,16 +24,16 @@ namespace Jellyfin.Plugin.Zooid.Services.Connections;
 public sealed class IntroductionService
 {
     /// <summary>The route that asks a server to agree to meet another.</summary>
-    public const string AskPath = "/Zooid/Connect/IntroduceAsk";
+    public const string AskPath = "/Zooid/Peer/Connect/IntroduceAsk";
 
     /// <summary>The route a server sends its signed ticket back to the introducer on.</summary>
-    public const string TicketPath = "/Zooid/Connect/Ticket";
+    public const string TicketPath = "/Zooid/Peer/Connect/Ticket";
 
     /// <summary>The route the introducer carries the ticket to the other server on.</summary>
-    public const string IntroducePath = "/Zooid/Connect/Introduce";
+    public const string IntroducePath = "/Zooid/Peer/Connect/Introduce";
 
     /// <summary>The route the other server joins the introduced one on.</summary>
-    public const string TicketJoinPath = "/Zooid/Connect/TicketJoin";
+    public const string TicketJoinPath = "/Zooid/Peer/Connect/TicketJoin";
 
     private readonly IdentityStore _identity;
     private readonly ConnectStore _store;

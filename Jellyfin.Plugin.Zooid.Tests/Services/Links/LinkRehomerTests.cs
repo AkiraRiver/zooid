@@ -98,7 +98,7 @@ public sealed class LinkRehomerTests : IDisposable
         await Rehomer(new LinkStubClientFactory(handler)).SettleGoneAsync(Link(), CancellationToken.None);
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
-        Assert.Equal("/Zooid/Peer/Stream/Check", sent!.RequestUri!.AbsolutePath);
+        Assert.Equal("/Zooid/Peer/Links/Check", sent!.RequestUri!.AbsolutePath);
         Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("/b/movies/Film.mkv", body.RootElement.GetProperty("Path").GetString());
         Assert.True(body.RootElement.GetProperty("Probe").GetBoolean());
@@ -224,7 +224,7 @@ public sealed class LinkRehomerTests : IDisposable
     private SyncItem Link()
     {
         var path = _store.Media("Film.strm");
-        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Link/" + OldId + "?k=s");
+        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Videos/" + OldId + "?k=s");
         var row = LinkTestTable.Row(OldId, path, sourcePath: "/a/movies/Film.mkv", serverKey: "a");
         row.SourceLibraryId = "lib-a";
         row.Reason = "stale";

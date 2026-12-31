@@ -75,18 +75,18 @@ public class ApiDocsTests
         var found = new HashSet<string>(StringComparer.Ordinal);
         foreach (var controller in typeof(ConfigurationController).Assembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract))
         {
-            var prefix = controller.GetCustomAttribute<RouteAttribute>()?.Template ?? string.Empty;
+            var prefixes = controller.GetCustomAttributes<RouteAttribute>().Select(r => r.Template).DefaultIfEmpty(string.Empty).ToList();
             foreach (var method in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 foreach (var verb in method.GetCustomAttributes<HttpMethodAttribute>())
                 {
                     foreach (var name in verb.HttpMethods.Where(m => m != "HEAD"))
                     {
-                        // A template that starts with a slash stands alone, without the controller's prefix.
-                        var path = verb.Template?.StartsWith('/') == true
-                            ? verb.Template
-                            : "/" + (string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template);
-                        found.Add(name + " " + Normalize(path));
+                        foreach (var prefix in prefixes)
+                        {
+                            var path = "/" + string.Join('/', new[] { prefix, verb.Template }.Where(part => !string.IsNullOrEmpty(part)));
+                            found.Add(name + " " + Normalize(path));
+                        }
                     }
                 }
             }

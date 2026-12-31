@@ -13,12 +13,11 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
-/// Serves the URL inside every link this server wrote, streaming the file from its source for the user who asked to play it.
+/// Serves the URL inside every link this server wrote, one route for videos and one for songs, streaming the file from its source for the user who asked to play it.
 /// Jellyfin's own callers send no token, so the route answers this server alone and only with the secret this server derives for the link.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
-[Route(LinkFiles.Route)]
 public class LinkController : ControllerBase
 {
     /// <summary>
@@ -78,15 +77,26 @@ public class LinkController : ControllerBase
             && !ProxyHeaders.Any(h => context.Request.Headers.ContainsKey(h));
     }
 
-    /// <summary>Streams the file a link stands in for, from the source that holds it.</summary>
+    /// <summary>Streams the video a link stands in for, from the source that holds it.</summary>
     /// <param name="linkId">The link's ID, which is the item's ID on the source.</param>
     /// <param name="key">The secret the link carries.</param>
     /// <returns>An empty result once the stream is written, or the status that refuses it.</returns>
-    [HttpGet("{linkId}")]
-    [HttpHead("{linkId}")]
-    [HttpGet("/" + LinkFiles.OtherRoute + "/{linkId}")]
-    [HttpHead("/" + LinkFiles.OtherRoute + "/{linkId}")]
-    public async Task<IActionResult> Get([FromRoute] string linkId, [FromQuery(Name = "k")] string? key)
+    [HttpGet(LinkFiles.VideoRoute + "/{linkId}")]
+    [HttpHead(LinkFiles.VideoRoute + "/{linkId}")]
+    [HttpGet(LinkFiles.OldRoute + "/{linkId}")]
+    [HttpHead(LinkFiles.OldRoute + "/{linkId}")]
+    public Task<IActionResult> GetVideo([FromRoute] string linkId, [FromQuery(Name = "k")] string? key) => StreamAsync(linkId, key, song: false);
+
+    /// <summary>Streams the song a link stands in for, from the source that holds it.</summary>
+    /// <param name="linkId">The link's ID, which is the item's ID on the source.</param>
+    /// <param name="key">The secret the link carries.</param>
+    /// <returns>An empty result once the stream is written, or the status that refuses it.</returns>
+    [HttpGet(LinkFiles.AudioRoute + "/{linkId}")]
+    [HttpHead(LinkFiles.AudioRoute + "/{linkId}")]
+    public Task<IActionResult> GetAudio([FromRoute] string linkId, [FromQuery(Name = "k")] string? key) => StreamAsync(linkId, key, song: true);
+
+    /// <summary>Checks a request for a link's file and streams it. A link of the other kind is not found, since each route serves its own.</summary>
+    private async Task<IActionResult> StreamAsync(string linkId, string? key, bool song)
     {
         if (!FromThisServer(HttpContext))
         {
@@ -101,7 +111,7 @@ public class LinkController : ControllerBase
         }
 
         var row = _table.GetBySourceItemId(linkId);
-        if (row is null || !row.StorageMode.IsLink())
+        if (row is null || !row.StorageMode.IsLink() || LinkPaths.IsSong(row.SourcePath) != song)
         {
             return NotFound();
         }
@@ -114,9 +124,9 @@ public class LinkController : ControllerBase
         }
 
         // Other plugins hold a whole answer at the old address in memory, so ffmpeg is sent to the one they leave alone.
-        if (Request.Path.StartsWithSegments("/" + LinkFiles.OtherRoute, StringComparison.OrdinalIgnoreCase))
+        if (Request.Path.StartsWithSegments("/" + LinkFiles.OldRoute, StringComparison.OrdinalIgnoreCase))
         {
-            return new RedirectResult($"{Request.PathBase}/{LinkFiles.Route}/{Uri.EscapeDataString(linkId)}?k={Uri.EscapeDataString(key!)}", permanent: false, preserveMethod: true);
+            return new RedirectResult($"{Request.PathBase}/{LinkFiles.VideoRoute}/{Uri.EscapeDataString(linkId)}?k={Uri.EscapeDataString(key!)}", permanent: false, preserveMethod: true);
         }
 
         var link = new LinkEntry(row.LocalPath ?? string.Empty, LinkPaths.CopiedPathOf(row) ?? string.Empty, row.SourceItemId, row.ServerKey, row.SourceSize);

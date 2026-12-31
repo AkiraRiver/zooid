@@ -245,7 +245,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     {
         AddOrigin();
         _local.AddItem(QueueSamples.LocalPath("a.mkv"));
-        Origin.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
+        Origin.OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.InternalServerError);
         var failing = Receive(kind, "/media/movies/a.mkv", QueueSamples.ItemId.ToString("N"), id: "1");
         Receive(Unsupported, id: "2");
 
@@ -269,7 +269,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     {
         AddOrigin();
         _local.AddItem(QueueSamples.LocalPath("a.mkv"));
-        Origin.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
+        Origin.OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.InternalServerError);
         Receive(HintKind.Metadata, "/media/movies/a.mkv", QueueSamples.ItemId.ToString("N"), failedAttempts: HintProtocol.MaxInboundAttempts - 1);
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
@@ -350,7 +350,7 @@ public sealed class InboundHintWorkerTests : IDisposable
         var second = Guid.NewGuid();
         _local.AddItem(QueueSamples.LocalPath("a.mkv"));
         _local.AddItem(QueueSamples.LocalPath("b.mkv"));
-        Origin.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(
+        Origin.On("/Zooid/Peer/Catalog/Items", _ => QueuePeerHandler.JsonText(
             "{\"Items\":[{\"Id\":\"" + first.ToString("D") + "\",\"Path\":\"/moved/a.mkv\"},{\"Id\":\"" + second.ToString("D") + "\",\"Path\":\"/moved/b.mkv\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"));
         Receive(HintKind.Metadata, "/media/movies/a.mkv", first.ToString("N"), id: "1");
         Receive(HintKind.Metadata, "/media/movies/b.mkv", second.ToString("N"), id: "2");
@@ -358,7 +358,7 @@ public sealed class InboundHintWorkerTests : IDisposable
         var finished = await _worker.ApplyAsync(CancellationToken.None);
 
         Assert.Equal(2, finished);
-        Assert.Equal(1, Origin.CountOf("/Zooid/Catalog/Items"));
+        Assert.Equal(1, Origin.CountOf("/Zooid/Peer/Catalog/Items"));
         Assert.All(_worker.RecentlyCompleted, done => Assert.Equal(HintCode.NotMapped, done.Code));
     }
 
@@ -379,7 +379,7 @@ public sealed class InboundHintWorkerTests : IDisposable
         var left = Assert.Single(_inbound.GetAll());
         Assert.Equal(1, finished);
         Assert.Equal(HintKind.Content, left.Kind);
-        Assert.Equal(0, Origin.CountOf("/Zooid/Catalog/Items"));
+        Assert.Equal(0, Origin.CountOf("/Zooid/Peer/Catalog/Items"));
     }
 
     /// <summary>

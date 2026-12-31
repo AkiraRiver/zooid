@@ -62,14 +62,15 @@ public sealed class LinkGrants
     /// <param name="linkId">The link's id.</param>
     /// <param name="userId">The user the source allowed.</param>
     /// <param name="route">The server the playback streams from, or null for the link's own.</param>
-    public void Grant(string linkId, Guid userId, LinkRoute? route = null)
+    /// <param name="song">Whether the link stands in for a song, since all of a user's songs count as one play.</param>
+    public void Grant(string linkId, Guid userId, LinkRoute? route = null, bool song = false)
     {
         ArgumentNullException.ThrowIfNull(linkId);
         lock (_lock)
         {
             var users = UsersOf(linkId);
             var used = users.TryGetValue(userId, out var current) && Live(current) && current.Used;
-            users[userId] = new Entry(false, _now(), used, route, 0, current?.Open ?? 0);
+            users[userId] = new Entry(false, _now(), used, route, 0, current?.Open ?? 0, song);
         }
     }
 
@@ -311,30 +312,36 @@ public sealed class LinkGrants
     /// <summary>
     /// How many links are streaming now, each by one user, from one server or from all of them. A play
     /// counts from its first request until <see cref="Playing"/> after its last, and the play being
-    /// chosen for is left out so it never counts against itself.
+    /// chosen for is left out so it never counts against itself. One user's songs from one server are one
+    /// play, since the last song still counts when the next begins.
     /// </summary>
     /// <param name="serverKey">The server streamed from, or null for every server.</param>
     /// <param name="exceptLinkId">The link being chosen for.</param>
     /// <param name="exceptUserId">The user being chosen for.</param>
+    /// <param name="exceptSongs">Whether the link being chosen for is a song, which leaves out every song of that user.</param>
     /// <returns>The number of plays streaming.</returns>
-    public int Streaming(string? serverKey, string? exceptLinkId = null, Guid? exceptUserId = null)
+    public int Streaming(string? serverKey, string? exceptLinkId = null, Guid? exceptUserId = null, bool exceptSongs = false)
     {
         lock (_lock)
         {
             var now = _now();
             var count = 0;
+            var listening = new HashSet<(Guid UserId, string ServerKey)>();
             foreach (var (linkId, users) in _grants)
             {
                 foreach (var (userId, entry) in users)
                 {
                     if (entry.Probe || !entry.Used || entry.Route is null || (entry.Open <= 0 && now - entry.At >= Playing)
-                        || (exceptUserId == userId && string.Equals(linkId, exceptLinkId, StringComparison.OrdinalIgnoreCase))
+                        || (exceptUserId == userId && ((exceptSongs && entry.Song) || string.Equals(linkId, exceptLinkId, StringComparison.OrdinalIgnoreCase)))
                         || (serverKey is not null && !string.Equals(entry.Route.ServerKey, serverKey, StringComparison.OrdinalIgnoreCase)))
                     {
                         continue;
                     }
 
-                    count++;
+                    if (!entry.Song || listening.Add((userId, entry.Route.ServerKey.ToUpperInvariant())))
+                    {
+                        count++;
+                    }
                 }
             }
 
@@ -348,7 +355,7 @@ public sealed class LinkGrants
             && (!entry.Probe || entry.Spent < ProbeBudget);
 
     /// <summary>One grant, with when it was last seen, where it streams from, and its open requests.</summary>
-    private sealed record Entry(bool Probe, DateTime At, bool Used, LinkRoute? Route, long Spent, int Open = 0);
+    private sealed record Entry(bool Probe, DateTime At, bool Used, LinkRoute? Route, long Spent, int Open = 0, bool Song = false);
 
     /// <summary>
     /// Marks a play as streaming while one of its requests is open, since a player that reads a whole

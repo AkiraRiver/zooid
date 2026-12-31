@@ -21,8 +21,8 @@ public sealed class SourceServerClientLibraryTests
 {
     private static readonly Guid Root = Guid.Parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     private static readonly Guid Library = Guid.Parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
-    private static readonly string DownloadPath = "/Zooid/Content/File/" + Root.ToString("N");
-    private const string Items = "/Zooid/Catalog/Items";
+    private static readonly string DownloadPath = "/Zooid/Peer/Items/" + Root.ToString("N") + "/File";
+    private const string Items = "/Zooid/Peer/Catalog/Items";
 
     /// <summary>
     /// A whitelisted media file stands for itself.
@@ -444,7 +444,7 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task HoldsItemAsync_AnswersFromTheItemsImageList()
     {
-        var images = "/Zooid/Metadata/Images/" + Root.ToString("N");
+        var images = "/Zooid/Peer/Items/" + Root.ToString("N") + "/Images";
         using var holding = new ClientStubServer().OnJson(images, "[]").Client();
         using var empty = new ClientStubServer().OnStatus(images, HttpStatusCode.NotFound).Client();
         using var refusing = new ClientStubServer().OnStatus(images, HttpStatusCode.InternalServerError).Client();
@@ -645,7 +645,7 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task DownloadCompanionFileAsync_Request_NamesTheItemAndStream()
     {
-        var path = "/Zooid/Content/Companion/" + Root.ToString("N") + "/3";
+        var path = "/Zooid/Peer/Items/" + Root.ToString("N") + "/Companions/3";
         var server = new ClientStubServer().On(path, _ => File("1\n00:00 --> 00:01\nhi"));
         using var client = server.Client();
         var companion = new CompanionFileInfo { SourcePath = "/m/film.en.ass", Codec = "ass", StreamIndex = 3, MediaSourceId = "ms 1" };

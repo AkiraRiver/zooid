@@ -128,7 +128,7 @@ test('deleting the cached files asks a destructive question and posts only when 
     await settle(20);
     clickDialogButton(opened.page.dom, 'Delete');
     await settle(20);
-    assert.equal(posts(opened)[0].url, 'Zooid/LinkCache/Clear');
+    assert.equal(posts(opened)[0].url, 'Zooid/Cache/Links/Clear');
 });
 
 test('saving the bandwidth leaves the link speeds of each connection alone, since its editor sets them', async function () {

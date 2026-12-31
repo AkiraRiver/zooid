@@ -260,9 +260,9 @@ public class LinkStreamerTests
         Assert.Equal(Large[start..(end + 1)], body.ToArray());
         Assert.Equal(StatusCodes.Status206PartialContent, context.Response.StatusCode);
         Assert.Equal($"bytes {start}-{end}/{Large.Length}", context.Response.Headers["Content-Range"].ToString());
-        var pool = peers.Requests.Where(r => r.Path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal)).ToList();
+        var pool = peers.Requests.Where(r => r.Path.StartsWith("/Zooid/Peer/Depot/Items/", StringComparison.Ordinal)).ToList();
         Assert.Equal($"bytes={Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize}-{Large.Length - 1}", pool[0].Range);
-        Assert.Single(peers.Requests, r => r.Path.StartsWith(SourceServerClient.PiecesPath, StringComparison.Ordinal));
+        Assert.Single(peers.Requests, r => r.Path.EndsWith("/Pieces", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -288,7 +288,7 @@ public class LinkStreamerTests
         Assert.Equal(Large, body.ToArray());
         Assert.False(aborted());
         Assert.Equal(new LinkRoute("a", link.LinkId), grants.RouteFor(link.LinkId, user));
-        Assert.Equal($"bytes={Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize}-{Large.Length - 1}", peers.Requests.Last(r => r.Path.StartsWith("/Zooid/Peer/Stream/", StringComparison.Ordinal)).Range);
+        Assert.Equal($"bytes={Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize}-{Large.Length - 1}", peers.Requests.Last(r => r.Path.Contains("/Stream", StringComparison.Ordinal)).Range);
     }
 
     /// <summary>
@@ -306,7 +306,7 @@ public class LinkStreamerTests
         await HolderStreamer(peers, new StandIn(new LinkRoute("a", link.LinkId))).StreamAsync(context, link, new LinkGrant(Guid.NewGuid(), false, new HolderRoute("d", link.LinkId, peers.Pieces.FileId)), "/src/Film.mkv");
 
         Assert.Equal(Large, body.ToArray());
-        Assert.DoesNotContain(peers.Requests, r => r.Path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal));
+        Assert.DoesNotContain(peers.Requests, r => r.Path.StartsWith("/Zooid/Peer/Depot/Items/", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -324,7 +324,7 @@ public class LinkStreamerTests
         await HolderStreamer(peers, new StandIn(new LinkRoute("a", link.LinkId))).StreamAsync(context, link, new LinkGrant(Guid.NewGuid(), false, new HolderRoute("d", link.LinkId, peers.Pieces.FileId)), "/src/Film.mkv");
 
         Assert.Equal(Large, body.ToArray());
-        Assert.DoesNotContain(peers.Requests, r => r.Path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal));
+        Assert.DoesNotContain(peers.Requests, r => r.Path.StartsWith("/Zooid/Peer/Depot/Items/", StringComparison.Ordinal));
     }
 
     /// <summary>

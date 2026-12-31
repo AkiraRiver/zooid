@@ -182,6 +182,13 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : PluginSchedu
     }
 
     /// <summary>
+    /// Runs once for each run before any server connects, for work that needs none of them, and does nothing by default.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns>A task that completes when the work is done.</returns>
+    protected virtual Task PrepareRunAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
     /// Runs once for each run after the servers connect and before any list is fetched, and does nothing by default.
     /// State kept for a run is reset here and not in <see cref="GetListAsync"/>, which runs once for each server.
     /// </summary>
@@ -843,6 +850,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : PluginSchedu
     /// <summary>Runs one scan: connect, list, build, settle conflicts, prune, and record the outcome.</summary>
     private async Task RunAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
+        await PrepareRunAsync(cancellationToken).ConfigureAwait(false);
         if (!await TestConnectionAsync(cancellationToken).ConfigureAwait(false))
         {
             // Recorded so the dashboard shows the scan failed.

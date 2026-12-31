@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
@@ -16,11 +17,14 @@ using Jellyfin.Plugin.Zooid.Utilities;
 using Siphonophore.Stolon;
 using MediaBrowser.Controller.Chapters;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Trickplay;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -43,6 +47,7 @@ public sealed class LinkMediaInfo
     private const int MaxTrickplaySets = 8;
     private const int MaxTilesPerSet = 5000;
     private const int MaxTextLength = 400;
+    private const int MaxNames = 100;
 
     private readonly IServiceProvider _services;
     private readonly ILibraryManager _libraryManager;
@@ -79,13 +84,21 @@ public sealed class LinkMediaInfo
         _stores = new Lazy<Stores?>(FindStores);
     }
 
-    /// <summary>Whether a link's item has no media info yet.</summary>
+    /// <summary>What is read of a song on its source.</summary>
+    private static readonly Jellyfin.Sdk.Generated.Models.ItemFields[] SongFields =
+    {
+        Jellyfin.Sdk.Generated.Models.ItemFields.Genres,
+        Jellyfin.Sdk.Generated.Models.ItemFields.ProviderIds
+    };
+
+    /// <summary>Whether a link's item has no media info yet. A song with no artist and no album lacks its details too.</summary>
     /// <param name="item">The link's item here.</param>
     /// <returns><c>true</c> when it has none.</returns>
     public static bool Lacks(BaseItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return item.RunTimeTicks is null or <= 0;
+        return item.RunTimeTicks is null or <= 0
+            || (item is Audio song && song.Artists.Count == 0 && song.AlbumArtists.Count == 0 && string.IsNullOrEmpty(song.Album));
     }
 
     /// <summary>
@@ -184,6 +197,11 @@ public sealed class LinkMediaInfo
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(description);
+        if (item is Audio song and not AudioBook)
+        {
+            return await ApplySongAsync(song, description, client, cancellationToken).ConfigureAwait(false);
+        }
+
         if (item is not Video video || !description.HasDetails || description.RunTimeTicks is not > 0 || description.Streams is not { Count: > 0 }
             || _stores.Value is not { } stores)
         {
@@ -235,6 +253,152 @@ public sealed class LinkMediaInfo
 
         _logger.LogDebug("Took the media info for the link {Path} from its source", FormatUtilities.SanitizeForLog(video.Path));
         return true;
+    }
+
+    /// <summary>
+    /// Saves a song's media info with the artists, album, and other details its source holds, since
+    /// Jellyfin reads those from the tags inside a file and a .strm has none.
+    /// </summary>
+    private async Task<bool> ApplySongAsync(Audio song, PeerLinkDescription description, SourceServerClient? client, CancellationToken cancellationToken)
+    {
+        if (!description.HasDetails || description.RunTimeTicks is not > 0 || description.Streams is not { Count: > 0 }
+            || client is null || !Guid.TryParse(description.ItemId, out var sourceId) || _stores.Value is not { } stores)
+        {
+            return false;
+        }
+
+        var found = (await client.GetItemsByIdsAsync(new[] { sourceId }, SongFields, cancellationToken: cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+        if (found is null)
+        {
+            return false;
+        }
+
+        var streams = Merge(stores.MediaSources.GetMediaStreams(song.Id), description.Streams);
+        song.RunTimeTicks = description.RunTimeTicks;
+        song.Container = Short(description.Container);
+        song.TotalBitrate = description.TotalBitrate;
+        if (!song.IsLocked)
+        {
+            Describe(song, found);
+        }
+
+        stores.Streams.SaveMediaStreams(song.Id, streams, cancellationToken);
+        await song.UpdateToRepositoryAsync(ItemUpdateType.MetadataImport, cancellationToken).ConfigureAwait(false);
+        if (!song.IsLocked && !song.LockedFields.Contains(MetadataField.Cast))
+        {
+            await _libraryManager.UpdatePeopleAsync(song, PeopleOf(song), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_configManager.Configuration.TakeLinkImagesFromSource)
+        {
+            await TakeCoverAsync(song, sourceId, client, cancellationToken).ConfigureAwait(false);
+        }
+
+        RefreshAlbum(song);
+        _logger.LogDebug("Took the media info and details for the song link {Path} from its source", FormatUtilities.SanitizeForLog(song.Path));
+        return true;
+    }
+
+    /// <summary>Copies a source's details onto a song, bounded, and leaves out whatever the source does not know.</summary>
+    private static void Describe(Audio song, Jellyfin.Sdk.Generated.Models.BaseItemDto from)
+    {
+        if (!string.IsNullOrWhiteSpace(from.Name) && !song.LockedFields.Contains(MetadataField.Name))
+        {
+            song.Name = Short(from.Name);
+        }
+
+        song.Album = Short(from.Album) ?? song.Album;
+        song.Artists = Names(from.Artists) ?? song.Artists;
+        song.AlbumArtists = Names(from.AlbumArtists?.Select(a => a.Name)) ?? song.AlbumArtists;
+        song.IndexNumber = from.IndexNumber ?? song.IndexNumber;
+        song.ParentIndexNumber = from.ParentIndexNumber ?? song.ParentIndexNumber;
+        song.ProductionYear = from.ProductionYear ?? song.ProductionYear;
+        song.PremiereDate = from.PremiereDate?.UtcDateTime ?? song.PremiereDate;
+        song.NormalizationGain = from.NormalizationGain ?? song.NormalizationGain;
+        if (!song.LockedFields.Contains(MetadataField.Genres))
+        {
+            song.Genres = Names(from.Genres) ?? song.Genres;
+        }
+
+        foreach (var (provider, value) in from.ProviderIds?.AdditionalData ?? new Dictionary<string, object>())
+        {
+            if (MediaItemUtilities.UnwrapKiotaPrimitive(value) is { Length: > 0 and <= MaxTextLength } id)
+            {
+                song.SetProviderId(provider, id);
+            }
+        }
+    }
+
+    /// <summary>The names in a source's list, bounded, or null when it holds none.</summary>
+    private static string[]? Names(IEnumerable<string?>? names)
+        => names?.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => Short(n)!).Distinct(StringComparer.Ordinal).Take(MaxNames).ToArray() is { Length: > 0 } some ? some : null;
+
+    /// <summary>The people Jellyfin lists for a song, its album artists and artists.</summary>
+    private static List<PersonInfo> PeopleOf(Audio song)
+        => song.AlbumArtists.Select(n => new PersonInfo { Name = n, Type = PersonKind.AlbumArtist })
+            .Concat(song.Artists.Select(n => new PersonInfo { Name = n, Type = PersonKind.Artist }))
+            .ToList();
+
+    /// <summary>Takes the cover inside a song from its source. A song without one shows its album's.</summary>
+    private async Task TakeCoverAsync(Audio song, Guid sourceId, SourceServerClient client, CancellationToken cancellationToken)
+    {
+        if (song.HasImage(ImageType.Primary) || _services.GetService<IProviderManager>() is not { } providers)
+        {
+            return;
+        }
+
+        // A cover that cannot be taken leaves the song's details as they are.
+        try
+        {
+            using var response = await client.OpenPrimaryImageAsync(sourceId, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxImageBytes
+                || response.Content.Headers.ContentType?.MediaType is not { } mime || !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            using var image = new MemoryStream();
+            var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (body.ConfigureAwait(false))
+            {
+                await StreamUtilities.CopyWithIdleTimeoutAsync(new CappedReadStream(body, MaxImageBytes), image, StreamUtilities.DefaultIdleTimeout, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+
+            if (image.Length is 0 or > MaxImageBytes)
+            {
+                return;
+            }
+
+            image.Position = 0;
+            await providers.SaveImage(song, image, mime, ImageType.Primary, null, cancellationToken).ConfigureAwait(false);
+            await song.UpdateToRepositoryAsync(ItemUpdateType.ImageUpdate, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug(ex, "Could not take the cover for the song link {Path} from its source", FormatUtilities.SanitizeForLog(song.Path));
+        }
+    }
+
+    /// <summary>
+    /// Has Jellyfin read an album again when it lacks an artist or a cover its song has, since Jellyfin
+    /// fills an album from its songs, and read this one while they were blank.
+    /// </summary>
+    private void RefreshAlbum(Audio song)
+    {
+        if (song.AlbumEntity is not { } album
+            || (!song.AlbumArtists.Except(album.AlbumArtists, StringComparer.OrdinalIgnoreCase).Any()
+                && !song.Artists.Except(album.Artists, StringComparer.OrdinalIgnoreCase).Any()
+                && (album.HasImage(ImageType.Primary) || !song.HasImage(ImageType.Primary)))
+            || _services.GetService<IProviderManager>() is not { } providers
+            || _services.GetService<IFileSystem>() is not { } files)
+        {
+            return;
+        }
+
+        providers.QueueRefresh(
+            album.Id,
+            new MetadataRefreshOptions(new DirectoryService(files)) { MetadataRefreshMode = MetadataRefreshMode.FullRefresh, ImageRefreshMode = MetadataRefreshMode.FullRefresh },
+            RefreshPriority.Low);
     }
 
     /// <summary>

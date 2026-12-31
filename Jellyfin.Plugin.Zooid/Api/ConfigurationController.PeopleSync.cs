@@ -28,7 +28,7 @@ public partial class ConfigurationController
     /// <param name="peopleService">Reads the live local values and measures the source's images.</param>
     /// <param name="cancellationToken">Cancels the calls to the source.</param>
     /// <returns>The row, or 404 when there is none.</returns>
-    [HttpGet("PeopleItems/{id}")]
+    [HttpGet("Sync/People/Items/{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PeopleSyncItemDto>> GetPeopleSyncItem(
@@ -78,7 +78,7 @@ public partial class ConfigurationController
     /// <param name="skip">How many rows to pass over before the page starts.</param>
     /// <param name="take">The most rows the page holds, clamped to 200.</param>
     /// <returns>The requested page of rows.</returns>
-    [HttpGet("PeopleItems")]
+    [HttpGet("Sync/People/Items")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<PeopleSyncItemDto>> GetPeopleSyncItems(
         [FromServices] PeopleSyncTableManager manager,
@@ -111,7 +111,7 @@ public partial class ConfigurationController
     /// </summary>
     /// <param name="manager">Reads and writes the People sync table.</param>
     /// <returns>The row counts by status.</returns>
-    [HttpGet("PeopleStatus")]
+    [HttpGet("Sync/People/Status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PeopleSyncStatusResponse> GetPeopleSyncStatus([FromServices] PeopleSyncTableManager manager)
     {
@@ -136,7 +136,7 @@ public partial class ConfigurationController
     /// <param name="request">The IDs of the selected rows.</param>
     /// <param name="manager">Reads and writes the People sync table.</param>
     /// <returns>How many rows changed and which did not, or 400 when none was selected.</returns>
-    [HttpPost("PeopleItems/Queue")]
+    [HttpPost("Sync/People/Items/Queue")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult QueuePeopleSyncItems(
@@ -173,7 +173,7 @@ public partial class ConfigurationController
     /// <param name="request">The IDs of the selected rows.</param>
     /// <param name="manager">Reads and writes the People sync table.</param>
     /// <returns>How many rows changed and which did not, or 400 when none was selected.</returns>
-    [HttpPost("PeopleItems/Ignore")]
+    [HttpPost("Sync/People/Items/Ignore")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult IgnorePeopleSyncItems(

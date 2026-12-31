@@ -53,7 +53,7 @@ internal sealed class ProviderTestHarness
     /// <param name="serverId">The id the source reports.</param>
     /// <returns>The capabilities as JSON.</returns>
     public static string Capabilities(string serverId)
-        => "{\"ServerId\":\"" + serverId + "\",\"PluginVersion\":\"9.9.9.9\",\"ProtocolVersion\":1,\"MinProtocolVersion\":1}";
+        => "{\"ServerId\":\"" + serverId + "\",\"PluginVersion\":\"9.9.9.9\",\"ProtocolVersion\":2,\"MinProtocolVersion\":2}";
 
     /// <summary>Writes the answer of a source that holds the item asked for.</summary>
     /// <param name="itemId">The item's id on the source.</param>
@@ -93,7 +93,7 @@ internal sealed class ProviderTestHarness
     public ClientStubServer AddSourceHolding(string key, Guid itemId, string itemType, string itemName)
         => AddSource(key)
             .OnJson("/Zooid/Peer/Lookup", FoundItem(itemId))
-            .OnJson("/Zooid/Catalog/Items", ClientJson.Page(1, ClientJson.Item(itemId, itemType, name: itemName)));
+            .OnJson("/Zooid/Peer/Catalog/Items", ClientJson.Page(1, ClientJson.Item(itemId, itemType, name: itemName)));
 
     /// <summary>Finds the server entry added under a key.</summary>
     /// <param name="key">The server entry's key.</param>

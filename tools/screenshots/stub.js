@@ -10,7 +10,7 @@ window.addEventListener('unhandledrejection', function (e) { __errs.push('reject
     var real = window.fetch;
     window.fetch = function (url, options) {
         var text = String(url);
-        var at = text.indexOf('Zooid/Translations');
+        var at = text.indexOf('Zooid/Config/Translations');
         return real.call(window, at >= 0 ? '/' + text.slice(at) : url, options);
     };
 })();
@@ -101,6 +101,7 @@ var config = {
     MetadataSyncImages: true, MetadataSyncFolderItems: true, MetadataSyncProvider: true, MetadataSyncSegmentProvider: true, MetadataSyncReplaceSegments: false, MetadataSyncRemoveSegments: true,
     MetadataSyncConsolidateIntros: true, MetadataSyncConsolidateOutros: false, MetadataSyncConsolidateOtherSegments: false, LastMetadataSyncTime: ago(46),
     EnablePeopleSync: true, PeopleSyncPrecedence: 'Rank', PeopleSyncImages: true, PeopleSyncProvider: true, LastPeopleSyncTime: ago(46),
+    EnableHistorySync: true, HistorySyncFavorites: true, LastHistorySyncTime: ago(46),
     RefreshParallelism: 8, FullScanIntervalHours: 24, HintDebounceSeconds: 60, HintRetrySeconds: 30, HintRetryMaxMinutes: 60, HintMaxRetries: 0, HintRefusedRetryMinutes: 15, HintRefusedMaxRetries: 0,
     DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
 };
@@ -340,18 +341,34 @@ function MANAGED_LOFT() {
     };
 }
 
+// What Basement offers for history, and what jordan's match with it holds.
+var HISTORY_USERS = [{ Id: 'c5000000000000000000000000000001', Name: 'Jordan' }, { Id: 'c5000000000000000000000000000002', Name: 'Sam' }];
+SERVERS[0].HistoryUserIds = [LOCAL_USERS[0].Id];
+SERVERS[0].HistoryMatches = [{ SourceUserId: HISTORY_USERS[0].Id, SourceUserName: 'Jordan', LocalUserId: LOCAL_USERS[1].Id }];
+var HISTORY = [
+    ['Harbor Lights', true, 2, 0, 38, true], ['The Lighthouse Keepers', false, 0, 18e9, 95, false], ['Paper Moons', true, 1, 0, 1500, false],
+    ['Northern Line', true, 1, 0, 2900, false], ['A Quiet Orchard', false, 1, 9e9, 4300, true]
+].map(function (r, i) {
+    return { ItemId: id(0x97001 + i), Name: r[0], UserName: 'jordan', SourceUserName: 'Jordan', ServerName: 'Basement', Played: r[1], PlayCount: r[2], PositionTicks: r[3], LastPlayed: ago(r[4]), Favorite: r[5], SyncedAt: ago(r[4]) };
+});
+var HISTORY_STATUS = {
+    Synced: 963, Watched: 921, InProgress: 14, Errored: 0, LastSyncTime: ago(46),
+    Matches: [{ ServerId: SERVERS[0].Identity.ServerId, ServerName: 'Basement', SourceUserName: 'Jordan', UserName: 'jordan', Problem: null }],
+    Days: [2, 5, 3, 0, 8, 6, 4, 1, 3, 7, 2, 5, 9, 4].map(function (n) { return { Updated: n }; })
+};
+
 function route(path, q, method, body) {
     if (path === 'Hints/CheckPeer') return { Reachable: true, HasPlugin: true };
     if (path === 'Connections') return CONNECTIONS();
     if (path === 'Connections/Rows') return page(connectionRows(), q);
-    if (/^Managed\/[^/]+\/Connections\/[^/]+\/Libraries$/.test(path)) return [{ Id: 'b5000000000000000000000000000001', Name: 'Movies', Locations: ['/data/movies'] }, { Id: 'b5000000000000000000000000000002', Name: 'Shows', Locations: ['/data/shows'] }];
-    if (/^Managed\/[^/]+$/.test(path)) return MANAGED_LOFT();
-    if (path === 'PoolCache') return { Enabled: true, SetUp: true, Online: true, UsedBytes: 182e9, LimitBytes: 200e9, Titles: 64, MonthUsedBytes: 412e9, MonthLimitBytes: 2000e9 };
-    if (path === 'PoolCache/Titles') return page(POOL_TITLES, q);
-    if (path === 'PoolCache/Space') return page([{ ServerId: 'me', Name: 'Living Room', IsThisServer: true, IsDepot: false, HasPool: true, UsedBytes: 182e9, PoolBytes: 200e9 }].concat(SERVERS.map(function (s, i) {
+    if (/^Connections\/[^/]+\/Managed\/Connections\/[^/]+\/Libraries$/.test(path)) return [{ Id: 'b5000000000000000000000000000001', Name: 'Movies', Locations: ['/data/movies'] }, { Id: 'b5000000000000000000000000000002', Name: 'Shows', Locations: ['/data/shows'] }];
+    if (/^Connections\/[^/]+\/Managed$/.test(path)) return MANAGED_LOFT();
+    if (path === 'Cache/Pool') return { Enabled: true, SetUp: true, Online: true, UsedBytes: 182e9, LimitBytes: 200e9, Titles: 64, MonthUsedBytes: 412e9, MonthLimitBytes: 2000e9 };
+    if (path === 'Cache/Pool/Titles') return page(POOL_TITLES, q);
+    if (path === 'Cache/Pool/Space') return page([{ ServerId: 'me', Name: 'Living Room', IsThisServer: true, IsDepot: false, HasPool: true, UsedBytes: 182e9, PoolBytes: 200e9 }].concat(SERVERS.map(function (s, i) {
         return { ServerId: s.Identity.ServerId, Name: s.Name, IsThisServer: false, IsDepot: s.Identity.Role === 'Depot', HasPool: i !== 2, UsedBytes: [640e9, 90e9, 0, 3.1e12][i], PoolBytes: [800e9, 250e9, 0, 4e12][i] };
     })), q);
-    if (path === 'GetSourceLibraries') return SOURCE_LIBRARIES[serverKeyName(body.ServerKey)] || [];
+    if (path === 'Config/SourceLibraries') return SOURCE_LIBRARIES[serverKeyName(body.ServerKey)] || [];
     if (path === 'Library/VirtualFolders') return LOCAL_LIBRARIES;
     if (path === 'Users') return LOCAL_USERS;
     if (path === 'Statistics') return STATISTICS;
@@ -359,9 +376,9 @@ function route(path, q, method, body) {
     if (path === 'Hints') return HINTS;
     if (path === 'Hints/Rows') return page(hintRows(q), q);
     if (path === 'Hints/Version') { var m = METADATA.find(function (r) { return r.LocalItemId === q.get('localItemId'); }); return m && m.Version || {}; }
-    if (path === 'Status') return Object.assign(counts(CONTENT), { PendingDownload: 0, PendingReplacement: 0, PendingDeletion: 0, Deleting: 0 });
-    if (path === 'PendingSize') return { TotalPendingBytes: 7.3e9 };
-    if (path === 'Items') {
+    if (path === 'Sync/Content/Status') return Object.assign(counts(CONTENT), { PendingDownload: 0, PendingReplacement: 0, PendingDeletion: 0, Deleting: 0 });
+    if (path === 'Sync/Content/PendingSize') return { TotalPendingBytes: 7.3e9 };
+    if (path === 'Sync/Content/Items') {
         var storage = q.get('storage');
         if (q.get('serverKey')) {
             if (q.get('serverKey') !== SERVERS[0].Key) return page([], q);
@@ -376,14 +393,17 @@ function route(path, q, method, body) {
         if (storage) return { Items: [], TotalCount: storage === 'Copy' ? 1284 : q.get('cached') ? 96 : 3410 };
         return page(filtered(CONTENT, q), q);
     }
-    if (path === 'MetadataStatus') return counts(METADATA);
-    if (path === 'MetadataItems') return page(filtered(METADATA, q), q);
-    if (/^MetadataItems\/\d+$/.test(path)) return METADATA.find(function (r) { return String(r.Id) === path.split('/')[1]; }) || null;
-    if (path === 'LinkCache') return { Enabled: true, LimitBytes: 500e9, UsedBytes: 318e9 };
-    if (path === 'Tables') return { Content: 1248, Metadata: 860, People: 412 };
-    if (path === 'LibraryStorage') return LIBRARY_STORAGE[serverKeyName(q.get('serverKey'))] || [];
-    if (path === 'SourceLibraryItems') return page((SOURCE_ITEMS[q.get('libraryId')] || []).filter(function (i) { return !q.get('search') || i.Name.toLowerCase().indexOf(q.get('search').toLowerCase()) >= 0; }), q);
-    if (path === 'PeopleStatus') return { Synced: 734, Queued: 2, Errored: 0, Ignored: 0 };
+    if (path === 'Sync/Metadata/Status') return counts(METADATA);
+    if (path === 'Sync/Metadata/Items') return page(filtered(METADATA, q), q);
+    if (/^Sync\/Metadata\/Items\/\d+$/.test(path)) return METADATA.find(function (r) { return String(r.Id) === path.split('/')[3]; }) || null;
+    if (path === 'Cache/Links') return { Enabled: true, LimitBytes: 500e9, UsedBytes: 318e9 };
+    if (path === 'Config/Tables') return { Content: 1248, Metadata: 860, People: 412, History: 963 };
+    if (path === 'Sync/Content/Libraries') return LIBRARY_STORAGE[serverKeyName(q.get('serverKey'))] || [];
+    if (path === 'Config/SourceLibraries/Items') return page((SOURCE_ITEMS[q.get('libraryId')] || []).filter(function (i) { return !q.get('search') || i.Name.toLowerCase().indexOf(q.get('search').toLowerCase()) >= 0; }), q);
+    if (path === 'Sync/People/Status') return { Synced: 734, Queued: 2, Errored: 0, Ignored: 0 };
+    if (path === 'Sync/History/Status') return HISTORY_STATUS;
+    if (path === 'Sync/History/Items') return page(HISTORY.filter(function (r) { return !q.get('search') || r.Name.toLowerCase().indexOf(q.get('search').toLowerCase()) >= 0; }), q);
+    if (/^Sync\/History\/Users\/[^/]+$/.test(path)) return HISTORY_USERS;
     window.__unrouted = (window.__unrouted || []).concat(method + ' ' + path);
     return {};
 }
@@ -409,7 +429,7 @@ window.ApiClient = {
         var path = url.pathname.replace(/^\//, '').replace(/^Zooid\//, '');
         var body = o.data ? JSON.parse(o.data) : {};
         return Promise.resolve().then(function () {
-            if (path === 'ImageProxy') {
+            if (path === 'Config/Image') {
                 var key = url.searchParams.get('itemId');
                 return url.searchParams.get('user') === 'true' ? { ok: false } : new Response(new Blob([posterSvg(key, false)], { type: 'image/svg+xml' }));
             }

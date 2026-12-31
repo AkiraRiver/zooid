@@ -46,7 +46,7 @@ public sealed class LinkWriter
         ArgumentNullException.ThrowIfNull(row);
         try
         {
-            return !string.IsNullOrEmpty(row.LocalPath) && File.Exists(row.LocalPath) && _files.IsCurrent(row.LocalPath, row.SourceItemId);
+            return !string.IsNullOrEmpty(row.LocalPath) && File.Exists(row.LocalPath) && _files.IsCurrent(row.LocalPath, row.SourceItemId, LinkPaths.IsSong(row.SourcePath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -90,10 +90,11 @@ public sealed class LinkWriter
             throw new ReasonException(TranslationKeys.LinkExtensionClash, path);
         }
 
+        var song = LinkPaths.IsSong(row.SourcePath);
         var replace = false;
         if (File.Exists(path))
         {
-            if (_files.IsCurrent(path, row.SourceItemId))
+            if (_files.IsCurrent(path, row.SourceItemId, song))
             {
                 return;
             }
@@ -109,7 +110,7 @@ public sealed class LinkWriter
             replace = true;
         }
 
-        _files.Write(path, row.SourceItemId, replace);
+        _files.Write(path, row.SourceItemId, replace, song);
         _links.Written(row);
 
         _logger.LogDebug("Linked {FileName} at {LocalPath}", FormatUtilities.SanitizeForLog(Path.GetFileName(row.SourcePath)), FormatUtilities.SanitizeForLog(path));

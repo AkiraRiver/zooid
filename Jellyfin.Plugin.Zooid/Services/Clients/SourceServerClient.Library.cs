@@ -34,7 +34,7 @@ public partial class SourceServerClient
     /// </summary>
     /// <param name="itemId">The source id of the item.</param>
     /// <returns>The path under the Server URL.</returns>
-    public static string FilePath(Guid itemId) => "/Zooid/Content/File/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+    public static string FilePath(Guid itemId) => "/Zooid/Peer/Items/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "/File";
 
     /// <summary>
     /// Gets the route that serves an item's external subtitle file.
@@ -43,7 +43,7 @@ public partial class SourceServerClient
     /// <param name="streamIndex">The subtitle's media stream index.</param>
     /// <returns>The path under the Server URL.</returns>
     public static string CompanionPath(Guid itemId, int streamIndex) =>
-        "/Zooid/Content/Companion/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "/" + streamIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        "/Zooid/Peer/Items/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "/Companions/" + streamIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Lists the media files one whitelisted item stands for, the item itself or every file under it. It walks

@@ -74,7 +74,7 @@ public sealed class UpdateSyncTablesTaskSourceFoldersTests : IDisposable
         var libraryId = Guid.NewGuid();
         var mapping = new LibraryMapping { SourceLibraryId = libraryId.ToString("N"), SourceRootPath = "/a", SourceFolders = new() { "/a", "/b" }, ExcludedSourceFolders = new() { "/b" } };
         var (client, handler) = Client();
-        handler.OnJson("/Zooid/Catalog/Libraries", "[{\"Name\":\"Films\",\"ItemId\":\"" + libraryId.ToString("D") + "\",\"Locations\":[\"/a\",\"/b\",\"/new\"]}]");
+        handler.OnJson("/Zooid/Peer/Catalog/Libraries", "[{\"Name\":\"Films\",\"ItemId\":\"" + libraryId.ToString("D") + "\",\"Locations\":[\"/a\",\"/b\",\"/new\"]}]");
 
         var noted = new List<string>();
 
@@ -102,7 +102,7 @@ public sealed class UpdateSyncTablesTaskSourceFoldersTests : IDisposable
         var (client, handler) = Client();
         if (answers)
         {
-            handler.OnJson("/Zooid/Catalog/Libraries", "[{\"Name\":\"Other\",\"ItemId\":\"" + Guid.NewGuid().ToString("D") + "\",\"Locations\":[\"/x\"]}]");
+            handler.OnJson("/Zooid/Peer/Catalog/Libraries", "[{\"Name\":\"Other\",\"ItemId\":\"" + Guid.NewGuid().ToString("D") + "\",\"Locations\":[\"/x\"]}]");
         }
 
         var changed = await UpdateSyncTablesTask.LearnSourceFoldersAsync(client, new[] { mapping }, CancellationToken.None);

@@ -109,7 +109,7 @@ public sealed class LinkPlayInfo
 
     private string? AddressOf(string? path)
     {
-        if (path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) != true || _links.Find(path) is null)
+        if (path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) != true || _links.Find(path) is not { IsSong: false })
         {
             return null;
         }

@@ -70,7 +70,7 @@ var PLUGIN_ID = 'd25d4326-c40f-450a-95d1-377254a318ac';
 
 // TRANSLATIONS_URL
 // The route that gives the pages their strings in the viewer's language.
-var TRANSLATIONS_URL = 'Zooid/Translations';
+var TRANSLATIONS_URL = 'Zooid/Config/Translations';
 
 // The strings once a page has loaded them, so the sidebar names follow the viewer's language.
 var tabStrings = null;
@@ -95,6 +95,7 @@ var TOOL_VISIBLE = {
     content: function (config) { return !!config.EnableContentSync; },
     metadata: function (config) { return !!config.EnableMetadataSync; },
     people: function (config) { return !!config.EnablePeopleSync; },
+    history: function (config) { return !!config.EnableHistorySync; },
     storage: function (config) {
         if (!(config.EnableContentSync || config.EnableMetadataSync)) return false;
         return (config.Servers || []).some(function (server) {
@@ -215,6 +216,7 @@ export function zooidTools() {
         { key: 'content', name: tabName('SyncTypeContent', 'Content'), icon: 'video_library', page: 'zooid_content' },
         { key: 'metadata', name: tabName('LabelMetadata', 'Metadata'), icon: 'info', page: 'zooid_metadata' },
         { key: 'people', name: tabName('People', 'People'), icon: 'recent_actors', page: 'zooid_people' },
+        { key: 'history', name: tabName('LabelHistory', 'History'), icon: 'history', page: 'zooid_history' },
         { key: 'connections', name: tabName('TabConnections', 'Connections'), icon: 'hub', page: 'zooid_connections' },
         { key: 'storage', name: tabName('TabStorage', 'Storage'), icon: 'storage', page: 'zooid_storage' },
         { key: 'statistics', name: tabName('TabStatistics', 'Statistics'), icon: 'insights', page: 'zooid_statistics' }
@@ -369,7 +371,7 @@ export function createZooidShared(view, bag) {
         return function () {
             var params = { itemId: id, user: isUser ? 'true' : 'false', maxHeight: 80 };
             if (serverKey) params.serverKey = serverKey;
-            return ApiClient.fetch({ url: ApiClient.getUrl('Zooid/ImageProxy', params), type: 'GET' }).then(function (response) {
+            return ApiClient.fetch({ url: ApiClient.getUrl('Zooid/Config/Image', params), type: 'GET' }).then(function (response) {
                 if (!response || !response.ok) throw new Error('image fetch failed');
                 return response.blob();
             });

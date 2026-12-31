@@ -142,15 +142,15 @@ public sealed class ZooidMetadataControllerTests : IDisposable
     /// False: the routes would be open, or an image would be buffered to be signed.
     /// </summary>
     [Fact]
-    public void Routes_AreSignedUnderZooidMetadata()
+    public void Routes_AreSignedUnderZooidPeer()
     {
         var controller = typeof(ZooidMetadataController);
 
         Assert.NotNull(controller.GetCustomAttribute<ZooidSignedAttribute>());
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal("Zooid/Metadata", controller.GetCustomAttribute<RouteAttribute>()!.Template);
-        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidMetadataController.Images), "GET", "Images/{itemId}").GetCustomAttribute<ZooidStreamAttribute>());
-        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidMetadataController.Image), "GET,HEAD", "Images/{itemId}/{imageType}/{imageIndex?}").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Equal("Zooid/Peer", controller.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidMetadataController.Images), "GET", "Items/{itemId}/Images").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidMetadataController.Image), "GET,HEAD", "Items/{itemId}/Images/{imageType}/{imageIndex?}").GetCustomAttribute<ZooidStreamAttribute>());
     }
 
     private ZooidMetadataController Controller(string? signedBy = ControllerTestHarness.PeerId)

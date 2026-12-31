@@ -134,6 +134,10 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 **Offer the default libraries** offers the **Default offered libraries** set under **Settings > This server**, and follows each change to them. A connection that joins starts with it on. Turn it off to pick this connection's own libraries in the list below it.
 
+### History
+
+**History** shows while history sync is on under **Settings**. **Offered users** picks the users here that connection may sync, and **Matched users** picks who each user it offers is here. Their history travels the way **Direction** says. See [History](History.md#choosing-users).
+
 ### Linking
 
 ![Linking](screenshots/settings/Linking.png)
@@ -195,7 +199,7 @@ Each save runs the same checks and clean up there as a save on its own **Setting
 * **Only what it has.** An offered library or a mapping to a library the managed server does not have is dropped, and a **Plays as** user it does not have becomes **Default**.
 * **Only inside its libraries.** A mapping's **Local folders** must sit inside the chosen library's own folders on the managed server. A mapping with a folder outside them is dropped, so a manager can never have files written elsewhere there.
 * **Pick a manager you trust.** A manager can turn the managed server's other connections on and off, change their Server URLs, and point its **Cache location** at any folder.
-* **Not from here.** Its role, Server URLs, **Manager**, blocking, identity, introductions, and disconnecting stay on the managed server.
+* **Not from here.** Its history users, role, Server URLs, **Manager**, blocking, identity, introductions, and disconnecting stay on the managed server.
 * **The badge follows its last word.** When the managed server names another manager or none, it tells this server, and the badge goes. A server that cannot be reached then is checked again the next time **Manage** opens, which says "That server does not name this one as its manager." A refusal from its **Address lock** shows that reason instead, and leaves the badge.
 * **Each change is on its Activity page.** The managed server writes "Settings changed by manager" with what changed.
 

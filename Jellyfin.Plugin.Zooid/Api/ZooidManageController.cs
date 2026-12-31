@@ -31,7 +31,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ApiController]
 [AllowAnonymous]
 [ZooidSigned]
-[Route("Zooid/Manage")]
+[Route("Zooid/Peer/Manage")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidManageController : ControllerBase
 {
@@ -97,7 +97,7 @@ public class ZooidManageController : ControllerBase
             ManagerServerId = manager.PeerId,
             Cache = ManagedSettings.CacheOf(config),
             Pool = PoolSummaries.Of(_cache, _allowance),
-            Servers = config.Servers.Where(s => s.Identity?.Accepted == true).ToList(),
+            Servers = ManagedSettings.ConnectionsOf(config),
             DefaultOfferedLibraryIds = config.DefaultOfferedLibraryIds.ToList(),
             Libraries = Libraries(),
             Users = _users.GetUsers().OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(u => new ManagedUser { Id = u.Id.ToString("N"), Name = u.Username }).ToList()

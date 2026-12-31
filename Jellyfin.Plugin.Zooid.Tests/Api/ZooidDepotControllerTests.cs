@@ -304,14 +304,14 @@ public sealed class ZooidDepotControllerTests : IDisposable
     /// False: the pool would be open to any caller, or its listing would go out unsigned.
     /// </summary>
     [Fact]
-    public void Routes_AreSignedUnderZooidDepot()
+    public void Routes_AreSignedUnderZooidPeerDepot()
     {
         var controller = typeof(ZooidDepotController);
 
         Assert.NotNull(controller.GetCustomAttribute<ZooidSignedAttribute>());
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal("Zooid/Depot", controller.GetCustomAttribute<RouteAttribute>()!.Template);
-        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.PoolFile), "GET,HEAD", "File/{fileId}").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Equal("Zooid/Peer/Depot", controller.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.PoolFile), "GET,HEAD", "Items/{fileId}/File").GetCustomAttribute<ZooidStreamAttribute>());
         Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.Holdings), "POST", "Holdings").GetCustomAttribute<ZooidStreamAttribute>());
     }
 }

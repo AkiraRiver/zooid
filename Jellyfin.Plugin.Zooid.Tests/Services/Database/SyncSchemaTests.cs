@@ -20,9 +20,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Database;
 /// </summary>
 public sealed class SyncSchemaTests : IDisposable
 {
-    // The fingerprint of every table, column, and index at schema v2. A change to the schema changes
+    // The fingerprint of every table, column, and index at schema v3. A change to the schema changes
     // it, which is the moment to raise SyncSchema.CurrentSchemaVersion and decide what older files do.
-    private const string SchemaFingerprint = "7DCC9114B37AC4415C29B92EF0CED3507E7E1C30B868BA637970F9C23195E6DA";
+    private const string SchemaFingerprint = "5B679C81686070441B9BA5CD05008C179323F95AF619FD93D894BCEF15C97196";
 
     private readonly string _dataPath;
 
@@ -59,7 +59,7 @@ public sealed class SyncSchemaTests : IDisposable
         Assert.Equal(
             new[]
             {
-                "HandDeletions", "InboundHints", "LinkStreamDays", "MetadataSyncItems", "MovedUserData", "ObjectVersions", "OutboundHints",
+                "HandDeletions", "HistoryChanges", "HistoryItems", "HistoryProgress", "InboundHints", "LinkStreamDays", "MetadataSyncItems", "MovedUserData", "ObjectVersions", "OutboundHints",
                 "PendingVersions", "PeopleSyncItems", "PieceLists", "RemovedItems", "ScanRuns", "ScanWatermarks",
                 "SourceMediaSegments", "SyncAttention", "SyncItems", "TitlePlacements"
             },
@@ -98,7 +98,7 @@ public sealed class SyncSchemaTests : IDisposable
             File.WriteAllText(dump, described);
         }
 
-        Assert.Equal(2, SyncSchema.CurrentSchemaVersion);
+        Assert.Equal(3, SyncSchema.CurrentSchemaVersion);
         Assert.Equal(SchemaFingerprint, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(described))));
     }
 

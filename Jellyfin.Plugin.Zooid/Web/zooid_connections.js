@@ -835,7 +835,9 @@ export default function (view) {
             defaultOffered: config.DefaultOfferedLibraryIds || [],
             libraries: localLibraries,
             fetchUsers: fetchUsers,
-            theirLibraries: function (server) { return apiRequest('GetSourceLibraries', 'POST', shared.requestFor(server)); }
+            history: config.EnableHistorySync === true,
+            theirUsers: function (server) { return apiRequest('Sync/History/Users/' + encodeURIComponent(server.Identity.ServerId), 'GET'); },
+            theirLibraries: function (server) { return apiRequest('Config/SourceLibraries', 'POST', shared.requestFor(server)); }
         };
     }
 
@@ -859,7 +861,7 @@ export default function (view) {
             libraries: managed.Libraries || [],
             fetchUsers: function () { return Promise.resolve(managed.Users || []); },
             theirLibraries: function (server) {
-                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Libraries', 'GET');
+                return apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed/Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Libraries', 'GET');
             }
         };
     }
@@ -877,7 +879,7 @@ export default function (view) {
         var form = null;
         var managed = null;
         var name = (overview.Connections || []).filter(function (r) { return r.ServerId === managedId; }).map(function (r) { return r.Name; })[0] || '';
-        var ready = apiRequest('Managed/' + encodeURIComponent(managedId), 'GET').then(function (answer) {
+        var ready = apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed', 'GET').then(function (answer) {
             managed = answer || {};
             form = buildManaged(body, managedId, managed);
         }, function (err) {
@@ -894,7 +896,7 @@ export default function (view) {
             serialize: function () { return form ? JSON.stringify(form.read()) : ''; },
             onSave: function () {
                 if (!form) return false;
-                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Cache', 'POST', form.read()).then(function () {
+                return apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed/Cache', 'POST', form.read()).then(function () {
                     shared.setStatus('connectionsStatus', format('ToastManagedSaved', name), false);
                     return true;
                 }, function (err) {
@@ -1043,7 +1045,7 @@ export default function (view) {
             onSave: function () {
                 if (!built.valid()) return false;
                 var edit = Object.assign({}, built.read(), { Rank: built.rank() });
-                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Connections/' + encodeURIComponent(serverId), 'POST', edit).then(function () {
+                return apiRequest('Connections/' + encodeURIComponent(managedId) + '/Managed/Connections/' + encodeURIComponent(serverId), 'POST', edit).then(function () {
                     shared.setStatus('connectionsStatus', format('ToastManagedSaved', managed.Name || ''), false);
                     // Back to the managed server, so its next connection is one click away.
                     setTimeout(function () { openManaged(managedId); }, 0);
@@ -1077,6 +1079,88 @@ export default function (view) {
         }, function () {
             shared.setStatus(line, tr('ErrorSpeedTest'), true, { timeout: 0 });
         }).then(function () { button.disabled = false; });
+    }
+
+    // historySection
+    // Builds the History section: the users here that connection may sync, and who each user it offers is here.
+    //
+    // Inputs
+    // body [HTMLElement]: The editor's body.
+    // server [object]: The connection's entry.
+    // ctx [object]: The editor's context.
+    //
+    // Output
+    // [object]: ready, which resolves once the lists are drawn, and read(), which gives the fields to save.
+    function historySection(body, server, ctx) {
+        var section = editorSection(body, tr('LabelHistory'), 'history', false);
+        section.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderOfferedUsers')));
+        section.content.appendChild(help(tr('HelpHistoryOffered')));
+        var offeredHolder = make('div');
+        section.content.appendChild(offeredHolder);
+        section.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderMatchedUsers')));
+        section.content.appendChild(help(tr('HelpHistoryMatches')));
+        var note = help(tr('StatusLoadingHistoryUsers'));
+        section.content.appendChild(note);
+        var matchHolder = make('div', 'stolon-stack');
+        section.content.appendChild(matchHolder);
+        var offered = null;
+        var rows = null;
+        var saved = server.HistoryMatches || [];
+
+        // drawMatches
+        // Draws one user picker for each user they offer, and for each user matched before that they offer no more.
+        function drawMatches(theirs, users) {
+            var gone = saved.filter(function (m) { return !theirs.some(function (u) { return idKey(u.Id) === idKey(m.SourceUserId); }); });
+            var options = [{ value: '', text: tr('OptionNotSynced') }].concat(users.map(function (u) { return { value: idKey(u.Id), text: u.Name }; }));
+            rows = theirs.concat(gone.map(function (m) { return { Id: m.SourceUserId, Name: m.SourceUserName, gone: true }; })).map(function (user) {
+                var match = saved.filter(function (m) { return idKey(m.SourceUserId) === idKey(user.Id); })[0];
+                var field = zooidModule.createSelectField({
+                    label: user.Name,
+                    help: user.gone ? tr('HistoryUserNotOffered') : '',
+                    options: options,
+                    value: match ? idKey(match.LocalUserId) : ''
+                });
+                matchHolder.appendChild(field.element);
+                return { user: user, field: field };
+            });
+            note.textContent = rows.length ? '' : tr('EmptyHistoryUsers');
+            note.classList.toggle('stolon-hidden', rows.length > 0);
+        }
+
+        var ready = ctx.fetchUsers().then(function (users) {
+            offered = zooidModule.createCheckboxList({
+                items: users,
+                idKey: 'Id',
+                matchKey: idKey,
+                value: server.HistoryUserIds || [],
+                searchKeys: ['Name'],
+                emptyMessage: tr('EmptyUsers'),
+                renderRow: function (user) { return { label: user.Name }; }
+            });
+            offeredHolder.appendChild(offered.element);
+            return ctx.theirUsers(server).then(function (theirs) { drawMatches(theirs || [], users); }, function () {
+                // The matches stay as they are while the connection does not answer.
+                note.textContent = tr('ErrorLoadHistoryUsers');
+            });
+        });
+
+        return {
+            ready: ready,
+            read: function () {
+                var values = {};
+                if (offered) values.HistoryUserIds = offered.getValue();
+                if (rows) {
+                    values.HistoryMatches = rows.filter(function (row) { return row.field.getValue(); }).map(function (row) {
+                        return { SourceUserId: row.user.Id, SourceUserName: row.user.Name, LocalUserId: row.field.getValue() };
+                    });
+                }
+                return values;
+            },
+            valid: function () {
+                var picked = (rows || []).map(function (row) { return row.field.getValue(); }).filter(Boolean);
+                return picked.length === new Set(picked).size;
+            }
+        };
     }
 
     // buildEditor
@@ -1175,6 +1259,9 @@ export default function (view) {
             offered.element.classList.toggle('stolon-hidden', offerDefault.getValue());
         }
         reflectOffered();
+
+        // History, for this server's own connections, since whose history is shared is between the two servers.
+        var history = !ctx.managed && ctx.history ? historySection(body, server, ctx) : null;
 
         // Linking, for Push and Sync, since a Pull connection never links here. A holder also serves its pool cache
         // to every connection, under the same limits.
@@ -1410,9 +1497,15 @@ export default function (view) {
         return {
             body: body,
             line: line,
-            ready: Promise.all([ready, playsAs.ready, offered.ready]),
+            ready: Promise.all([ready, playsAs.ready, offered.ready, history && history.ready]),
             rank: function () { return parseInt(rank.getValue(), 10) || 1; },
-            valid: function () { return alternatives.isValid() && (!mappings || mappings.isValid()); },
+            valid: function () {
+                if (history && !history.valid()) {
+                    shared.setStatus(line, tr('ErrorHistoryUserTwice'), true, { timeout: 0 });
+                    return false;
+                }
+                return alternatives.isValid() && (!mappings || mappings.isValid());
+            },
             read: function () {
                 var values = {
                     Name: name.getValue().trim(),
@@ -1440,6 +1533,7 @@ export default function (view) {
                     AddressLock: lock.getValue()
                 };
                 // Mappings are written only once drawn, so a connection that did not answer keeps the ones it has.
+                if (history) Object.assign(values, history.read());
                 if (mappings) values.LibraryMappings = mappingsToSave(mappings.getValue(), theirs, ctx.libraries);
                 return values;
             }

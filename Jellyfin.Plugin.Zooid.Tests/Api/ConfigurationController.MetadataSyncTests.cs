@@ -269,11 +269,11 @@ public sealed class ConfigurationControllerMetadataSyncTests : IDisposable
     /// False: any signed in user could requeue or ignore metadata sync.
     /// </summary>
     [Theory]
-    [InlineData(nameof(ConfigurationController.GetMetadataSyncItem), "GET", "MetadataItems/{id}")]
-    [InlineData(nameof(ConfigurationController.GetMetadataSyncItems), "GET", "MetadataItems")]
-    [InlineData(nameof(ConfigurationController.GetMetadataSyncStatus), "GET", "MetadataStatus")]
-    [InlineData(nameof(ConfigurationController.QueueMetadataSyncItems), "POST", "MetadataItems/Queue")]
-    [InlineData(nameof(ConfigurationController.IgnoreMetadataSyncItems), "POST", "MetadataItems/Ignore")]
+    [InlineData(nameof(ConfigurationController.GetMetadataSyncItem), "GET", "Sync/Metadata/Items/{id}")]
+    [InlineData(nameof(ConfigurationController.GetMetadataSyncItems), "GET", "Sync/Metadata/Items")]
+    [InlineData(nameof(ConfigurationController.GetMetadataSyncStatus), "GET", "Sync/Metadata/Status")]
+    [InlineData(nameof(ConfigurationController.QueueMetadataSyncItems), "POST", "Sync/Metadata/Items/Queue")]
+    [InlineData(nameof(ConfigurationController.IgnoreMetadataSyncItems), "POST", "Sync/Metadata/Items/Ignore")]
     public void Route_RequiresElevation(string action, string verb, string template)
     {
         ControllerRouteAssert.Elevated(typeof(ConfigurationController), action, verb, template);

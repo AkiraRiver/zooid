@@ -39,7 +39,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// </summary>
 public sealed class LinkRouteTests : IDisposable
 {
-    private const string LinkUrl = "http://127.0.0.1:8096/Zooid/Link/abc?k=secret";
+    private const string LinkUrl = "http://127.0.0.1:8096/Zooid/Videos/abc?k=secret";
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "zooid-linkroutes-" + Guid.NewGuid().ToString("N"));
 
@@ -142,7 +142,7 @@ public sealed class LinkRouteTests : IDisposable
         };
         controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse(remote);
 
-        var result = await controller.Get("abc", key);
+        var result = await controller.GetVideo("abc", key);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeResult>(result).StatusCode);
     }
@@ -449,15 +449,15 @@ public sealed class LinkRouteTests : IDisposable
     }
 
     /// <summary>
-    /// An audio link is refused on Jellyfin's audio routes even for a user the source allowed, since
-    /// Jellyfin would serve the .strm's text.
+    /// An audio item whose link is not a song's is refused on Jellyfin's audio routes even for a user the
+    /// source allowed, since Jellyfin would serve the .strm's text.
     /// True: no route hands out an audio link's secret.
     /// False: universal audio or the audio stream would send the player the link's URL.
     /// </summary>
     [Theory]
     [InlineData("Audio", "GetAudioStream")]
     [InlineData("UniversalAudio", "GetUniversalAudioStream")]
-    public async Task Filter_AudioLink_IsRefused(string controller, string action)
+    public async Task Filter_AudioWithoutASongLink_IsRefused(string controller, string action)
     {
         var (library, stub) = InterfaceStub.Create<ILibraryManager>();
         stub.Answer(nameof(ILibraryManager.GetItemById), _ => new MediaBrowser.Controller.Entities.Audio.Audio { Path = "/m/Song.strm" });
@@ -766,7 +766,7 @@ public sealed class LinkRouteTests : IDisposable
     public void Policy_LinkHere_IsNeverStreamedOn(string name, bool allowed)
     {
         var path = Path.Combine(_dir, name);
-        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Link/x?k=y");
+        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Videos/x?k=y");
         var movie = new Movie { Id = Guid.NewGuid(), Path = path };
         var policy = OfferingPolicy(movie);
         var peer = new SourceServer { Name = "third", IsEnabled = true, Mode = ServerMode.Push, AllowLinking = true, OfferedLibraryIds = { movie.Id.ToString("N") } };

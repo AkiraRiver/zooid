@@ -26,7 +26,7 @@ public partial class ConfigurationController
     /// <param name="request">The saved server entry to ask.</param>
     /// <param name="cancellationToken">Cancels the call to the other server.</param>
     /// <returns>The libraries, or 400 with the reason.</returns>
-    [HttpPost("GetSourceLibraries")]
+    [HttpPost("Config/SourceLibraries")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<List<LibraryDto>>> GetSourceLibraries(
@@ -78,7 +78,7 @@ public partial class ConfigurationController
     /// <param name="playlists">Whether to browse the server's playlists instead of a library.</param>
     /// <param name="cancellationToken">Cancels the calls to the other server.</param>
     /// <returns>A page of top level items, or 400 with the reason.</returns>
-    [HttpGet("SourceLibraryItems")]
+    [HttpGet("Config/SourceLibraries/Items")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<SourceLibraryItemsResponse>> GetSourceLibraryItems(

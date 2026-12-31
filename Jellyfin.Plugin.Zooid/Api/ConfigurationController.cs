@@ -160,7 +160,7 @@ public partial class ConfigurationController : ControllerBase
     /// </summary>
     /// <param name="language">The language, such as de or pt-BR. Left out, it gives US English.</param>
     /// <returns>The strings by key, or 304 when the page already has them.</returns>
-    [HttpGet("Translations")]
+    [HttpGet("Config/Translations")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
@@ -174,7 +174,8 @@ public partial class ConfigurationController : ControllerBase
     {
         "ZooidUpdateTables", "ZooidDownloadContent",
         "ZooidRefreshMetadataTable", "ZooidMissingMetadata",
-        "ZooidRefreshPeopleTable", "ZooidMissingPeople"
+        "ZooidRefreshPeopleTable", "ZooidMissingPeople",
+        "ZooidHistory"
     };
 
     /// <summary>
@@ -182,7 +183,7 @@ public partial class ConfigurationController : ControllerBase
     /// </summary>
     /// <param name="taskKey">The scheduled task's key, such as <c>ZooidUpdateTables</c>.</param>
     /// <returns>A message that the task started, or 404 for an unknown task.</returns>
-    [HttpPost("Tasks/{taskKey}/Run")]
+    [HttpPost("Config/Tasks/{taskKey}/Run")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult RunTask([FromRoute] string taskKey)
@@ -203,7 +204,7 @@ public partial class ConfigurationController : ControllerBase
     /// Counts the rows each sync table holds, so Troubleshooting shows which tables a reset would empty.
     /// </summary>
     /// <returns>The row count of each table, by the name its reset takes.</returns>
-    [HttpGet("Tables")]
+    [HttpGet("Config/Tables")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<Dictionary<string, int>> Tables()
     {
@@ -212,16 +213,17 @@ public partial class ConfigurationController : ControllerBase
         {
             ["Content"] = services.GetRequiredService<ContentSyncTableManager>().Count(),
             ["Metadata"] = services.GetRequiredService<MetadataSyncTableManager>().Count(),
-            ["People"] = services.GetRequiredService<PeopleSyncTableManager>().Count()
+            ["People"] = services.GetRequiredService<PeopleSyncTableManager>().Count(),
+            ["History"] = services.GetRequiredService<Services.History.HistoryStore>().Counts().Total
         });
     }
 
     /// <summary>
     /// Empties one sync table, or with <c>All</c> deletes the whole sync database and creates it again.
     /// </summary>
-    /// <param name="table">Content, Metadata, People, or All.</param>
+    /// <param name="table">Content, Metadata, People, History, or All.</param>
     /// <returns>Whether the reset worked, or 404 for an unknown table.</returns>
-    [HttpPost("Reset/{table}")]
+    [HttpPost("Config/Tables/{table}/Reset")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult Reset([FromRoute] string table)
@@ -232,6 +234,7 @@ public partial class ConfigurationController : ControllerBase
             "CONTENT" => () => services.GetRequiredService<ContentSyncTableManager>().ResetTable(),
             "METADATA" => () => services.GetRequiredService<MetadataSyncTableManager>().ResetTable(),
             "PEOPLE" => () => services.GetRequiredService<PeopleSyncTableManager>().ResetTable(),
+            "HISTORY" => () => services.GetRequiredService<Services.History.HistoryStore>().Clear(),
             "ALL" => () =>
             {
                 _databaseProvider.Database.ResetDatabase();

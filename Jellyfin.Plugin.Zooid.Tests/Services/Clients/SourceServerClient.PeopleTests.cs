@@ -25,7 +25,7 @@ public sealed class SourceServerClientPeopleTests
     public async Task GetAllPersonsAsync_Answer_ReturnsEveryPerson()
     {
         var server = new ClientStubServer().OnJson(
-            "/Zooid/Catalog/Items",
+            "/Zooid/Peer/Catalog/Items",
             ClientJson.Page(2, ClientJson.Item(Guid.NewGuid(), "Person", name: "Ada"), ClientJson.Item(Guid.NewGuid(), "Person", name: "Grace")));
         using var client = server.Client();
 
@@ -57,7 +57,7 @@ public sealed class SourceServerClientPeopleTests
 
         Assert.Equal(total, people.Count);
         Assert.Equal(total, people.Select(p => p.Name).Distinct().Count());
-        Assert.Equal(2, server.To("/Zooid/Catalog/Items").Count);
+        Assert.Equal(2, server.To("/Zooid/Peer/Catalog/Items").Count);
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ public sealed class SourceServerClientPeopleTests
     {
         var unused = Guid.NewGuid();
         var used = Guid.NewGuid();
-        var server = new ClientStubServer().On("/Zooid/Catalog/Items", request => ClientStubServer.Json(request.Catalog().PersonName == "Ada"
+        var server = new ClientStubServer().On("/Zooid/Peer/Catalog/Items", request => ClientStubServer.Json(request.Catalog().PersonName == "Ada"
             ? ClientJson.Page(1, ClientJson.Item(used, "Person", name: "Ada"))
             : ClientJson.Page(3, ClientJson.Item(unused, "Person", name: "Ada"), ClientJson.Item(used, "Person", name: "Ada"), Person("Grace"))));
         using var client = server.Client();
@@ -91,7 +91,7 @@ public sealed class SourceServerClientPeopleTests
     public async Task GetAllPersonsAsync_NameHeldTwiceAndLookupFindsNoOne_KeepsTheFirst()
     {
         var first = Guid.NewGuid();
-        var server = new ClientStubServer().On("/Zooid/Catalog/Items", request => ClientStubServer.Json(request.Catalog().PersonName is null
+        var server = new ClientStubServer().On("/Zooid/Peer/Catalog/Items", request => ClientStubServer.Json(request.Catalog().PersonName is null
             ? ClientJson.Page(2, ClientJson.Item(first, "Person", name: "Ada"), Person("Ada"))
             : ClientJson.Page(0)));
         using var client = server.Client();
@@ -109,7 +109,7 @@ public sealed class SourceServerClientPeopleTests
     [Fact]
     public async Task GetAllPersonsAsync_LookupFails_Rethrows()
     {
-        var server = new ClientStubServer().On("/Zooid/Catalog/Items", request => request.Catalog().PersonName is null
+        var server = new ClientStubServer().On("/Zooid/Peer/Catalog/Items", request => request.Catalog().PersonName is null
             ? ClientStubServer.Json(ClientJson.Page(2, Person("Ada"), Person("Ada")))
             : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         using var client = server.Client();
@@ -147,7 +147,7 @@ public sealed class SourceServerClientPeopleTests
     [Fact]
     public async Task GetAllPersonsAsync_EmptyCatalog_ReturnsEmpty()
     {
-        using var client = new ClientStubServer().OnJson("/Zooid/Catalog/Items", ClientJson.Page(0)).Client();
+        using var client = new ClientStubServer().OnJson("/Zooid/Peer/Catalog/Items", ClientJson.Page(0)).Client();
 
         var people = await client.GetAllPersonsAsync();
 
@@ -164,7 +164,7 @@ public sealed class SourceServerClientPeopleTests
     [InlineData("{\"TotalRecordCount\":5}")]
     public async Task GetAllPersonsAsync_AnswerWithoutAList_Throws(string body)
     {
-        var server = new ClientStubServer().OnJson("/Zooid/Catalog/Items", body);
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Catalog/Items", body);
         using var client = server.Client();
 
         var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => client.GetAllPersonsAsync());
@@ -180,9 +180,9 @@ public sealed class SourceServerClientPeopleTests
     [Fact]
     public async Task GetAllPersonsAsync_SourceFails_Rethrows()
     {
-        var refusingServer = new ClientStubServer().OnStatus("/Zooid/Catalog/Items", HttpStatusCode.ServiceUnavailable);
+        var refusingServer = new ClientStubServer().OnStatus("/Zooid/Peer/Catalog/Items", HttpStatusCode.ServiceUnavailable);
         using var refusing = refusingServer.Client();
-        using var broken = new ClientStubServer().OnThrow("/Zooid/Catalog/Items", new HttpRequestException("down")).Client();
+        using var broken = new ClientStubServer().OnThrow("/Zooid/Peer/Catalog/Items", new HttpRequestException("down")).Client();
 
         var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetAllPersonsAsync());
         var down = await Assert.ThrowsAnyAsync<HttpRequestException>(() => broken.GetAllPersonsAsync());
@@ -216,7 +216,7 @@ public sealed class SourceServerClientPeopleTests
     /// <param name="person">Writes the person at an index.</param>
     /// <param name="held">How many people the source really holds, or null for the total.</param>
     private static ClientStubServer Paged(int total, Func<int, string> person, int? held = null)
-        => new ClientStubServer().On("/Zooid/Catalog/Items", request =>
+        => new ClientStubServer().On("/Zooid/Peer/Catalog/Items", request =>
         {
             var start = request.Catalog().StartIndex;
             var limit = request.Catalog().Limit;

@@ -185,8 +185,8 @@ class Api:
 
     def wait_ready(self, timeout=240):
         """Waits until the server answers its public info route."""
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             try:
                 status, info = self.call("GET", "/System/Info/Public")
                 if status == 200 and info:
@@ -408,15 +408,15 @@ def connect_pool(creds, apis, names):
 
 def wait_items(api, item_type, count, timeout=180):
     """Waits for a library to list the expected items, kicking a fresh scan if the first one was skipped."""
-    deadline = time.time() + timeout
-    next_kick = time.time() + 30
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    next_kick = time.monotonic() + 30
+    while time.monotonic() < deadline:
         result = api.get(f"/Items?IncludeItemTypes={item_type}&Recursive=true")
         if result.get("TotalRecordCount", 0) >= count:
             return
-        if time.time() > next_kick:
+        if time.monotonic() > next_kick:
             api.post("/Library/Refresh", None, expect=204)
-            next_kick = time.time() + 30
+            next_kick = time.monotonic() + 30
         time.sleep(2)
     raise AssertionError(f"{api.name}: library did not reach {count} items of type {item_type}")
 
@@ -525,6 +525,7 @@ def reset_entry(creds, me, entry, mode, maps):
         "AllowLinking": False, "LinkMaxStreams": 0, "LinkTakeMaxStreams": 0,
         "LinkHonorBitrateLimit": False, "LinkStreamSpeedMbps": 0, "LinkScheduledStreamSpeedMbps": 0,
         "PlaysAsUserId": "", "ReaderRating": "Medium", "SyncContent": True, "SyncMetadata": True, "SyncPeople": True,
+        "HistoryUserIds": [], "HistoryMatches": [],
     })
 
 
@@ -542,7 +543,7 @@ def configure_server(creds, api, local, order, modes=None, **flags):
         reset_entry(creds, local, entry, mode, n in order and mode in ("Pull", "Sync"))
     config["Servers"] = [by_name[n] for n in order] + [s for s in entries if name_of(creds, s) not in order]
     config.update({
-        "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False,
+        "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False, "EnableHistorySync": False, "HistorySyncFavorites": False,
         # Changes are sent once an object has gone untouched this long. The pool keeps it short.
         "HintDebounceSeconds": 5,
         "PlaysAsUserId": creds["servers"][local]["userId"],
@@ -573,8 +574,8 @@ def run_task(api, key, timeout=300):
     tasks = api.get("/ScheduledTasks")
     task = next(t for t in tasks if t["Key"] == key)
     api.post(f"/ScheduledTasks/Running/{task['Id']}", expect=204)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         time.sleep(1)
         state = api.get(f"/ScheduledTasks/{task['Id']}")
         if state["State"] == "Idle":
@@ -589,7 +590,7 @@ def all_rows(api):
     """Every content sync row, read a page at a time, since the route answers at most 200 per request and a reused pool can hold more."""
     rows, skip = [], 0
     while True:
-        page = api.get(f"/Zooid/Items?skip={skip}&take=200")["Items"]
+        page = api.get(f"/Zooid/Sync/Content/Items?skip={skip}&take=200")["Items"]
         rows.extend(page)
         if len(page) < 200:
             return rows
@@ -742,8 +743,8 @@ def hints(api):
 
 def wait_until(check, timeout, message):
     """Polls a condition for up to timeout seconds and records it as one expectation."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         try:
             if check():
                 expect(True, message)
@@ -1105,13 +1106,13 @@ def scenario_peer_endpoint_auth(creds, apis):
                 ("GET", "/Zooid/Hints"), ("GET", "/Zooid/Hints/Rows"), ("POST", "/Zooid/Hints/Run"), ("POST", "/Zooid/Hints/CheckPeer"),
                 ("GET", "/Zooid/Hints/Version?kind=People&name=x"), ("DELETE", "/Zooid/Hints/Outbound/1"), ("DELETE", "/Zooid/Hints/Inbound/1"),
                 ("GET", "/Zooid/Connections/Rows"), ("POST", "/Zooid/Connections/x/Block"), ("POST", "/Zooid/Connections/Outgoing/x/Retry"),
-                ("DELETE", "/Zooid/Connections/Outgoing/x"), ("GET", "/Zooid/Items"), ("GET", "/Zooid/ImageProxy?itemId=00000000000000000000000000000000"),
-                ("GET", "/Zooid/MetadataItems"), ("GET", "/Zooid/PeopleItems"), ("POST", "/Zooid/Tasks/ZooidDownloadContent/Run"), ("POST", "/Zooid/Reset/All"))
+                ("DELETE", "/Zooid/Connections/Outgoing/x"), ("GET", "/Zooid/Sync/Content/Items"), ("GET", "/Zooid/Config/Image?itemId=00000000000000000000000000000000"),
+                ("GET", "/Zooid/Sync/Metadata/Items"), ("GET", "/Zooid/Sync/People/Items"), ("POST", "/Zooid/Config/Tasks/ZooidDownloadContent/Run"), ("POST", "/Zooid/Config/Tables/All/Reset"))
     peer = (("GET", "/Zooid/Peer/Capabilities"), ("POST", "/Zooid/Peer/Queue"), ("POST", "/Zooid/Peer/Complete"), ("GET", "/Zooid/Peer/Status"),
             ("POST", "/Zooid/Peer/Versions"), ("GET", "/Zooid/Peer/Interest"), ("POST", "/Zooid/Peer/Lookup"), ("GET", "/Zooid/Peer/Links"),
-            ("GET", "/Zooid/Peer/Changes"), ("GET", "/Zooid/Catalog/Libraries"), ("POST", "/Zooid/Catalog/Items"),
-            ("GET", "/Zooid/Content/File/00000000000000000000000000000000"), ("GET", "/Zooid/Content/Pieces/00000000000000000000000000000000"),
-            ("GET", "/Zooid/Metadata/Images/00000000000000000000000000000000"), ("POST", "/Zooid/Connect/IntroduceAsk"), ("POST", "/Zooid/Connect/Introduce"))
+            ("GET", "/Zooid/Peer/Changes"), ("GET", "/Zooid/Peer/Catalog/Libraries"), ("POST", "/Zooid/Peer/Catalog/Items"),
+            ("GET", "/Zooid/Peer/Items/00000000000000000000000000000000/File"), ("GET", "/Zooid/Peer/Items/00000000000000000000000000000000/Pieces"),
+            ("GET", "/Zooid/Peer/Items/00000000000000000000000000000000/Images"), ("POST", "/Zooid/Peer/Connect/IntroduceAsk"), ("POST", "/Zooid/Peer/Connect/Introduce"))
     refused = [f"{m} {p} answered {anon.call(m, p, {} if m == 'POST' else None)[0]}" for m, p in operator]
     refused = [r for r in refused if not r.endswith(" 401")]
     expect(not refused, f"every operator route refuses a caller with no token ({refused[:3]})")
@@ -1131,7 +1132,7 @@ def scenario_peer_endpoint_auth(creds, apis):
     expect(status == 403, f"a call that names a connected server with a forged signature is refused ({status})")
     status, _ = local.call("POST", "/Zooid/Connections/" + "0" * 32 + "/Disconnect", {})
     expect(status == 404, f"cutting a server that is not connected answers 404 ({status})")
-    status, _ = anon.call("POST", "/Zooid/Connect/Join", {"CodeId": "nope", "ServerId": "x"})
+    status, _ = anon.call("POST", "/Zooid/Peer/Connect/Join", {"CodeId": "nope", "ServerId": "x"})
     expect(status == 403, f"a join with a code this server never made is refused ({status})")
     _, made = local.post("/Zooid/Connections/Join", {"Code": "not a code", "AllowPrivateNetwork": True}, expect=200)
     expect(made["Status"] != 200 and "not a join code" in made["Message"], f"using text that is not a join code says so ({made})")
@@ -1271,7 +1272,7 @@ def scenario_check_link(creds, apis):
 def scenario_dashboard_endpoints(creds, apis):
     """The dashboard's bulk and status endpoints answer as the pages expect: every module's Retry errors queues errored rows without listing them, an unknown status is refused, and the queue overview answers with its parts."""
     local = apis["local"]
-    for route in ("MetadataItems/Queue", "PeopleItems/Queue"):
+    for route in ("Sync/Metadata/Items/Queue", "Sync/People/Items/Queue"):
         status, body = local.call("POST", f"/Zooid/{route}", {"Ids": [], "Status": "Errored"})
         expect(status == 200 and isinstance((body or {}).get("Updated"), int), f"{route} queues every errored row from a status alone ({status})")
         status, _ = local.call("POST", f"/Zooid/{route}", {"Ids": [], "Status": "NotAStatus"})
@@ -1314,7 +1315,7 @@ def scenario_removed_files_ignore(creds, apis):
 
     run_task(local, "ZooidUpdateTables")
     if (row() or {}).get("Status") != "Queued":
-        local.post("/Zooid/QueueItems", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
+        local.post("/Zooid/Sync/Content/Items/Queue", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
     run_task(local, "ZooidDownloadContent")
     expect(os.path.exists(os.path.join(copy, file_name)), "local downloaded the film")
 
@@ -1515,9 +1516,9 @@ def scenario_links(creds, apis):
         proxied = run(["docker", "exec", "zooid-it-local", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "X-Forwarded-For: 203.0.113.9", url], capture=True, check=False)
         expect(proxied.stdout.strip() == "403", "the link URL refuses a request that came through a proxy, even with the right secret")
         status, body = local.call("GET", f"/Items/{item['Id']}/File", raw=True)
-        expect(status == 403 and b"Zooid/Link" not in body, f"/Items/{{id}}/File refuses the link and never hands out its secret ({status})")
+        expect(status == 403 and b"Zooid/Videos" not in body, f"/Items/{{id}}/File refuses the link and never hands out its secret ({status})")
         status, body = local.call("GET", f"/Items/{item['Id']}/Download", raw=True)
-        expect(status == 200 and b"Zooid/Link" not in body, f"/Items/{{id}}/Download sends the file, never the link or its secret ({status})")
+        expect(status == 200 and b"Zooid/Videos" not in body, f"/Items/{{id}}/Download sends the file, never the link or its secret ({status})")
         viewer = Api("local-viewer", SERVERS["local"]["port"], "viewer-device")
         _, auth = viewer.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
         viewer.token = auth["AccessToken"]
@@ -1579,7 +1580,7 @@ def scenario_links(creds, apis):
 
         # Promotion: the link becomes a full copy, downloaded the normal way, and then the .strm goes.
         configure_local(creds, local, ["source-a"])
-        _, result = local.post("/Zooid/PromoteItems", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
+        _, result = local.post("/Zooid/Sync/Content/Items/Promote", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
         expect(result.get("Promoted") == 1 and row()["StorageMode"] == "Promoting", "the Sync tab marks the link to become a copy")
         copy = os.path.join(folder, f"{title}.mp4")
         run_task(local, "ZooidDownloadContent")
@@ -1619,9 +1620,13 @@ def in_local(*args):
 
 def wait_scans_idle(api, timeout=300):
     """Waits until the server is not scanning its libraries, so a scenario does not start on top of the last one's clean up."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if all(t.get("State") != "Running" for t in api.get("/ScheduledTasks") if t.get("Key") in ("RefreshLibrary", "ZooidUpdateTables", "ZooidDownloadContent")):
+    deadline = time.monotonic() + timeout
+    quiet = 0
+    while time.monotonic() < deadline:
+        # A second refresh cancels the first and starts over, so one idle answer may fall between the two.
+        idle = all(t.get("State") == "Idle" for t in api.get("/ScheduledTasks") if t.get("Key") in ("RefreshLibrary", "ZooidUpdateTables", "ZooidDownloadContent"))
+        quiet = quiet + 1 if idle else 0
+        if quiet == 2:
             return
         time.sleep(2)
 
@@ -1735,11 +1740,11 @@ def scenario_depot(creds, apis):
             """Runs a Sync content then a Fill pool cache on the depot, and returns whether its pool holds the film."""
             run_task(b, "ZooidContent", timeout=600)
             run_task(b, "ZooidPool", timeout=600)
-            titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
+            titles = b.get("/Zooid/Cache/Pool/Titles?take=200").get("Items") or []
             return any(film.needle in (t.get("Name") or "") for t in titles)
 
         wait_until(held, 240, "the depot fills its pool cache with the film once source-a has its piece list")
-        summary = b.get("/Zooid/PoolCache")
+        summary = b.get("/Zooid/Cache/Pool")
         expect(summary.get("SetUp") and summary.get("Online") and summary.get("UsedBytes") == len(film.original()),
                f"the pool cache is set up, online, and holds the film's bytes ({summary})")
 
@@ -1757,7 +1762,7 @@ def scenario_depot(creds, apis):
 
         def read_on_depot():
             """Returns whether the depot shows the film as read."""
-            titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
+            titles = b.get("/Zooid/Cache/Pool/Titles?take=200").get("Items") or []
             return any(film.needle in (t.get("Name") or "") and t.get("LastReadUtc") for t in titles)
         wait_until(read_on_depot, 30, "the depot served the play, since source-a rates local Low and the depot rates it High")
 
@@ -1768,7 +1773,7 @@ def scenario_depot(creds, apis):
         set_linking(a, "local", True)
 
         # Holdings name titles, never paths or files the caller could not read.
-        status, holdings = local.call("POST", "/Zooid/Depot/Holdings", {"Vouches": []})
+        status, holdings = local.call("POST", "/Zooid/Peer/Depot/Holdings", {"Vouches": []})
         expect(status == 403, f"the holdings route refuses an unsigned call, even an administrator's ({status})")
         status, _ = a.call("GET", "/Zooid/Peer/Vouch")
         expect(status == 403, f"the vouch route refuses an unsigned call, even an administrator's ({status})")
@@ -1778,7 +1783,7 @@ def scenario_depot(creds, apis):
         # drop the vouch it kept and ask source-a for a new one.
         def last_read():
             """Returns when the depot last served the film."""
-            titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
+            titles = b.get("/Zooid/Cache/Pool/Titles?take=200").get("Items") or []
             return next((t.get("LastReadUtc") for t in titles if film.needle in (t.get("Name") or "")), None)
         set_entry(a, "local", IsEnabled=False)
         restart_container("local", local)
@@ -1992,14 +1997,14 @@ def scenario_link_cache(creds, apis):
     film = LinkedFilm(creds, apis, seconds=20, size="320x240", local_flags=dict(LinkCacheSizeGb=1, LinkCacheRetentionDays=0)).setup()
     a, local = film.a, film.local
     try:
-        expect(local.get("/Zooid/LinkCache").get("Enabled") is True, "the link cache is on")
+        expect(local.get("/Zooid/Cache/Links").get("Enabled") is True, "the link cache is on")
         film.play_info()
         data = film.original()
         base = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
         play = {"ItemId": film.item["Id"], "MediaSourceId": film.source["Id"], "PlaySessionId": uuid.uuid4().hex, "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay"}
         local.post("/Sessions/Playing", play, expect=204)
-        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "playing the link caches its file")
-        expect(local.get("/Zooid/LinkCache").get("UsedBytes") == len(data), "the cached file is the size of the source's")
+        wait_until(lambda: local.get("/Zooid/Cache/Links").get("Files") == 1, 90, "playing the link caches its file")
+        expect(local.get("/Zooid/Cache/Links").get("UsedBytes") == len(data), "the cached file is the size of the source's")
         expect((film.row() or {}).get("Cached") is True, "the Sync tab shows the link as cached")
         expect(os.path.exists(film.link) and not os.path.exists(os.path.join(film.folder, f"{film.title}.mp4")), "the link is still a .strm, with no copy in the library")
         local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
@@ -2026,7 +2031,7 @@ def scenario_link_cache(creds, apis):
         set_linking(a, "local", True)
 
         film.configure(LinkCacheSizeGb=0)
-        expect(local.get("/Zooid/LinkCache").get("Enabled") is False, "the cache is off at size 0")
+        expect(local.get("/Zooid/Cache/Links").get("Enabled") is False, "the cache is off at size 0")
         leftovers = run(["docker", "exec", "zooid-it-local", "sh", "-c", "ls /cache/zooid-links 2>/dev/null | wc -l"], capture=True, check=False).stdout.strip()
         expect(leftovers == "0", f"switching the cache off empties it ({leftovers} file(s) left)")
         film.play_info()
@@ -2039,18 +2044,18 @@ def scenario_link_cache(creds, apis):
         film.play_info()
         play = dict(play, PlaySessionId=uuid.uuid4().hex, MediaSourceId=film.source["Id"])
         local.post("/Sessions/Playing", play, expect=204)
-        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "playing the link caches its file again")
+        wait_until(lambda: local.get("/Zooid/Cache/Links").get("Files") == 1, 90, "playing the link caches its file again")
         local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
-        listed = local.get("/Zooid/Items?cached=true&take=200")["Items"]
+        listed = local.get("/Zooid/Sync/Content/Items?cached=true&take=200")["Items"]
         expect([r["SourceItemId"] for r in listed] == [film.row()["SourceItemId"]], f"the Cached filter lists the cached link and nothing else ({len(listed)})")
         set_linking(a, "local", False)
-        _, result = local.post("/Zooid/PromoteItems", {"SourceItemIds": [film.row()["SourceItemId"]]}, expect=200)
+        _, result = local.post("/Zooid/Sync/Content/Items/Promote", {"SourceItemIds": [film.row()["SourceItemId"]]}, expect=200)
         expect(result.get("Promoted") == 1 and result.get("FromCache") == 1, f"keeping the link takes its file from the cache ({result})")
         copy = os.path.join(film.folder, f"{film.title}.mp4")
         wait_until(lambda: os.path.exists(copy) and not os.path.exists(film.link), 120, "the cached file is in the library and the link is gone")
         with open(copy, "rb") as f:
             expect(f.read() == data, "the kept copy is the source's file")
-        expect(local.get("/Zooid/LinkCache").get("Files") == 0, "the file left the cache when it moved into the library")
+        expect(local.get("/Zooid/Cache/Links").get("Files") == 0, "the file left the cache when it moved into the library")
         wait_until(lambda: (film.row() or {}).get("StorageMode") == "Copy", 60, "the row is a copy")
     finally:
         set_linking(a, "local", True)
@@ -2092,14 +2097,14 @@ def scenario_link_compatibility(creds, apis):
         expect(status == 200 and body == data, f"with both servers allowing it, a stream with no token plays the source's file byte for byte ({status}, {len(body)} of {len(data)})")
         status, _ = tokenless(uuid.uuid4().hex)
         expect(status == 403, f"a play session Jellyfin never gave opens nothing ({status})")
-        expect(local.get("/Zooid/LinkCache").get("Files") == 0, "a stream from the source leaves the link cache empty")
+        expect(local.get("/Zooid/Cache/Links").get("Files") == 0, "a stream from the source leaves the link cache empty")
 
         # The source turns it off: the stream is refused, and the file is queued for the cache.
         set_entry(a, "local", LinkCompatibility=False)
         session = press_play()
         status, body = tokenless(session)
         expect(status == 403 and b"cached" in body.lower(), f"with the source not allowing it, a stream with no token is refused and told to wait for the cache ({status} {body[:120]!r})")
-        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "the refused stream queues the file for the link cache")
+        wait_until(lambda: local.get("/Zooid/Cache/Links").get("Files") == 1, 90, "the refused stream queues the file for the link cache")
         status, body = tokenless(session)
         expect(status == 200 and body == data, f"once cached, the same play session streams the file from the cache ({status})")
 
@@ -2159,7 +2164,7 @@ def scenario_link_download(creds, apis):
         film.play_info()
         play = {"ItemId": film.item["Id"], "MediaSourceId": film.source["Id"], "PlaySessionId": uuid.uuid4().hex, "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay"}
         local.post("/Sessions/Playing", play, expect=204)
-        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "playing the link caches its file")
+        wait_until(lambda: local.get("/Zooid/Cache/Links").get("Files") == 1, 90, "playing the link caches its file")
         local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
         status, headers, body = http(local, "GET", path)
         expect(status == 200 and body == data, f"a cached link downloads the file ({status}, {len(body)} bytes)")
@@ -2254,7 +2259,7 @@ def scenario_link_cache_rules(creds, apis):
         mapping["ExcludeFromLinkCache"] = True
         save_plugin_config(local, config)
         run_task(local, "ZooidDownloadContent")
-        expect(cached() == [] and local.get("/Zooid/LinkCache").get("Files") == 0, f"a library left out of the cache has its files dropped ({cached()})")
+        expect(cached() == [] and local.get("/Zooid/Cache/Links").get("Files") == 0, f"a library left out of the cache has its files dropped ({cached()})")
 
         # Picking the show to always keep turns its links into full copies on the next sync, cache or not.
         series = next(i for i in b.get("/Items?IncludeItemTypes=Series&Recursive=true&Fields=Path")["Items"] if needle in (i.get("Path") or ""))
@@ -2271,7 +2276,7 @@ def scenario_link_cache_rules(creds, apis):
         expect(sum(f.endswith(".mp4") for f in files) == 3 and not any(f.endswith(".strm") for f in files),
                f"the episodes are files in the library, with no links left ({files})")
         expect(all(r.get("Kept") == "Pick" for r in rows), f"each copy is recorded as kept by the pick ({[r.get('Kept') for r in rows]})")
-        status, body = local.post("/Zooid/KeptCopies/Unkeep", {"Ids": [rows[0]["Id"]]}, expect=200)
+        status, body = local.post("/Zooid/Sync/Content/Items/Unkeep", {"Ids": [rows[0]["Id"]]}, expect=200)
         expect(body["Queued"] == 0 and "Always keep pick" in (body["Skipped"][0]["Reason"] if body["Skipped"] else ""),
                "a copy the pick still covers is not turned back by hand, and says to remove the pick")
 
@@ -2297,13 +2302,13 @@ def scenario_link_cache_rules(creds, apis):
         expect(cached() == ["S01E01", "S01E02", "S01E03"], f"each copy moved into the link cache ({cached()})")
 
         # A copy kept by hand stays when no pick covers it, and is turned back by hand from the Storage tab.
-        status, body = local.post("/Zooid/PromoteItems", {"SourceItemIds": [rows[0]["SourceItemId"]]}, expect=200)
+        status, body = local.post("/Zooid/Sync/Content/Items/Promote", {"SourceItemIds": [rows[0]["SourceItemId"]]}, expect=200)
         run_task(local, "ZooidDownloadContent")
         run_task(local, "ZooidUpdateTables")
         kept = next(r for r in all_rows(local) if r["Id"] == rows[0]["Id"])
         expect(kept["StorageMode"] == "Copy" and kept["Status"] == "Synced" and kept.get("Kept") == "Hand",
                f"Keep Local Copy makes a copy kept by hand, which a refresh leaves alone ({kept['StorageMode']}, {kept['Status']}, {kept.get('Kept')})")
-        status, body = local.post("/Zooid/KeptCopies/Unkeep", {"Ids": [kept["Id"]]}, expect=200)
+        status, body = local.post("/Zooid/Sync/Content/Items/Unkeep", {"Ids": [kept["Id"]]}, expect=200)
         expect(body["Queued"] == 1, f"turning it back by hand queues it ({body})")
         run_task(local, "ZooidDownloadContent")
         back = next(r for r in all_rows(local) if r["Id"] == kept["Id"])
@@ -2341,9 +2346,9 @@ def scenario_link_speed(creds, apis):
 
     def timed(api, path):
         """Times a GET and returns the status, the body, and the seconds taken."""
-        started = time.time()
+        started = time.monotonic()
         status, _, body = http(api, "GET", path, timeout=180)
-        return status, body, time.time() - started
+        return status, body, time.monotonic() - started
 
     try:
         wait_scans_idle(local)
@@ -2611,7 +2616,7 @@ def scenario_file_changes(creds, apis, storage):
         a.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: all(os.path.exists(held(k, t + ".mp4")) for k, t in titles.items()), 240,
                    f"five films added on source-a arrive on local as {kind} on hints alone")
-        wait_until(queues_empty, 90, "every queue drained after the films arrived")
+        wait_until(settled, 90, "every queue drained after the films arrived, but for held removals")
         old_ids = {k: source_id(k) for k in titles}
         before = {k: (mtime(held(k, titles[k] + ".mp4")), mtime(os.path.splitext(held(k, titles[k] + ".mp4"))[0] + ".nfo")) for k in titles}
         time.sleep(2)
@@ -2879,6 +2884,34 @@ def scenario_link_hls(creds, apis):
         film.teardown()
 
 
+def scenario_link_old_address(creds, apis):
+    """A link holding the /Zooid/Link address is given the /Zooid/Videos one by a content scan, in the file and in Jellyfin, and plays."""
+    film = LinkedFilm(creds, apis).setup()
+    try:
+        with open(film.link, encoding="utf-8") as f:
+            good = f.read()
+        old = good.replace("/Zooid/Videos/", "/Zooid/Link/")
+        expect(old != good, "the link is written with the /Zooid/Videos address")
+        with open(film.link, "w", encoding="utf-8") as f:
+            f.write(old)
+        film.local.post(f"/Items/{film.item['Id']}/Refresh?metadataRefreshMode=FullRefresh", None, expect=204)
+        wait_scans_idle(film.local)
+        got = in_local(old.strip())
+        expect(got != "404", f"the /Zooid/Link address still answers ({got})")
+        run_task(film.local, "ZooidUpdateTables")
+        with open(film.link, encoding="utf-8") as f:
+            expect(f.read() == good, "the content scan alone writes the /Zooid/Videos address")
+        film.play_info()
+        base = f"/Videos/{film.item['Id']}/stream"
+        status, body = film.local.call("GET", f"{base}?static=true&mediaSourceId={film.source['Id']}", raw=True)
+        expect(status == 200 and body == film.original(), f"it plays byte for byte ({status})")
+        # A transcode reads the address Jellyfin keeps, so it fails when only the file was updated.
+        status, body = film.local.call("GET", f"{base}.ts?videoCodec=h264&audioCodec=aac&videoBitRate=200000&mediaSourceId={film.source['Id']}", raw=True)
+        expect(status == 200 and len(body) > 1000, f"it transcodes without a library scan ({status}, {len(body)} bytes)")
+    finally:
+        film.teardown()
+
+
 def scenario_link_hostile(creds, apis):
     """Requests built to misuse links or their routes are refused, and none of them errors."""
     film = LinkedFilm(creds, apis).setup()
@@ -2911,7 +2944,7 @@ def scenario_link_hostile(creds, apis):
         expect(got in ("200", "206"), f"HEAD on a link with a live grant answers ({got})")
         status, _, _ = http(film.local, "GET", "/Zooid/Videos/" + link_id + "?k=" + secret)
         expect(status == 403, f"the right link and secret from outside the server are refused ({status})")
-        for route, body in (("Peer/Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Manage/Cache", {"PoolSharePercent": 100})):
+        for route, body in (("Peer/Links/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Peer/Manage/Cache", {"PoolSharePercent": 100})):
             status, _ = film.local.call("POST", f"/Zooid/{route}", body)
             expect(status == 403, f"an unsigned call to {route} is refused ({status})")
         status, _, body = http(film.local, "GET", f"/Items/{film.item['Id']}/Download")
@@ -2929,9 +2962,9 @@ def scenario_link_source_down(creds, apis):
     try:
         other = find_item(film.local, "Movie", "Only B")
         run(["docker", "stop", "zooid-it-source-a"])
-        started = time.time()
+        started = time.monotonic()
         status, body = film.play_info()
-        took = time.time() - started
+        took = time.monotonic() - started
         expect(status == 403 and b"could not be reached" in body.lower(), f"PlaybackInfo on a link names the unreachable source ({status})")
         expect(took < 40, f"the refusal comes within the check's timeout ({took:.0f}s)")
         if other:
@@ -3097,7 +3130,7 @@ def scenario_link_full_disk(creds, apis):
         # This scenario's rows are copies queued on a full disk, which would hold back the next run.
         ids = [r["SourceItemId"] for r in rows if r["Status"] != "Ignored"]
         if ids:
-            local.post("/Zooid/IgnoreItems", {"SourceItemIds": ids}, expect=200)
+            local.post("/Zooid/Sync/Content/Items/Ignore", {"SourceItemIds": ids}, expect=200)
 
     set_aside([r for r in all_rows(local) if "/Tiny " in r["SourcePath"]])
     try:
@@ -3208,10 +3241,10 @@ def scenario_link_fallback(creds, apis):
         expect(status == 200 and body == original, f"a stream begun on source-a finishes from source-b, byte for byte ({status}, {len(body)} of {len(original)})")
 
         # source-a down before play: PlaybackInfo picks source-b straight away.
-        started = time.time()
+        started = time.monotonic()
         status, body = film.play_info()
         expect(status == 200, f"PlaybackInfo falls back to source-b while source-a is down ({status} {body[:200]!r})")
-        expect(time.time() - started < 40, "the fallback answers within the check's timeout")
+        expect(time.monotonic() - started < 40, "the fallback answers within the check's timeout")
         status, _, body = http(film.local, "GET", path, timeout=120)
         expect(status == 200 and body == original, f"the fallback streams the same bytes ({status})")
         logs = run(["docker", "logs", "--since", since, "zooid-it-local"], capture=True, check=False)
@@ -3271,17 +3304,22 @@ def scenario_link_fallback(creds, apis):
         film.teardown()
 
 
-def scenario_link_universal_audio(creds, apis):
-    """An audio link plays through universal audio without the client ever being sent to the link's URL."""
+def scenario_link_songs(creds, apis):
+    """Songs in a Music library link at /Zooid/Audio with their details, play on every audio route, and never hand out the link."""
     a, local = apis["source-a"], apis["local"]
     lu = creds["servers"]["local"]["userId"]
-    track = f"Tone {uuid.uuid4().hex[:6]}"
-    source_dir = os.path.join(STATE, "media", "source-a", "Music", "Test Artist", "Test Album")
+    tag = uuid.uuid4().hex[:6]
+    album, artist = f"Album {tag}", f"Artist {tag}"
+    tracks = [f"Tone {tag} {n}" for n in (1, 2)]
+    source_dir = os.path.join(STATE, "media", "source-a", "Music", artist, album)
     local_dir = os.path.join(STATE, "media", "local", "Music")
     os.makedirs(source_dir, exist_ok=True)
     os.makedirs(local_dir, exist_ok=True)
-    ffmpeg(source_dir, "-f", "lavfi", "-i", "sine=frequency=440:duration=8", "-c:a", "libmp3lame", "-b:a", "128k",
-           "-metadata", f"title={track}", "-metadata", "artist=Test Artist", "-metadata", "album=Test Album", f"/out/01 - {track}.mp3")
+    for number, track in enumerate(tracks, 1):
+        ffmpeg(source_dir, "-f", "lavfi", "-i", f"sine=frequency={440 * number}:duration=8", "-f", "lavfi", "-i", "color=c=red:s=96x96:r=1:d=1",
+               "-map", "0:a", "-map", "1:v", "-c:v", "mjpeg", "-disposition:v", "attached_pic", "-id3v2_version", "3",
+               "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", f"title={track}", "-metadata", f"artist={artist}",
+               "-metadata", f"album_artist={artist}", "-metadata", f"album={album}", "-metadata", f"track={number}", f"/out/0{number} - {track}.mp3")
     options = {"LibraryOptions": {"EnableInternetProviders": False, "EnableRealtimeMonitor": False, "SaveLocalMetadata": False}}
 
     def music_library(api):
@@ -3292,18 +3330,27 @@ def scenario_link_universal_audio(creds, apis):
             folder = next(f for f in api.get("/Library/VirtualFolders") if f["Name"] == "Music")
         return folder["ItemId"]
 
-    def find_track(api):
-        """Returns the audio track, or None when it is not listed."""
-        items = api.get("/Items?IncludeItemTypes=Audio&Recursive=true&Fields=Path")["Items"]
-        return next((i for i in items if track in (i.get("Name") or "") or track in (i.get("Path") or "")), None)
+    def songs(api):
+        """Returns this run's songs by track number of their file."""
+        items = api.get("/Items?IncludeItemTypes=Audio&Recursive=true&Fields=Path,MediaSources")["Items"]
+        return {n: i for n in (1, 2) for i in items if f"0{n} - {tracks[n - 1]}" in (i.get("Path") or "")}
+
+    def described():
+        """Returns the local songs once both have their artist and length."""
+        found = songs(local)
+        return found if len(found) == 2 and all(i.get("RunTimeTicks") and i.get("Artists") for i in found.values()) else None
 
     try:
         a_music, local_music = music_library(a), music_library(local)
         a.post("/Library/Refresh", None, expect=204)
-        wait_until(lambda: find_track(a) is not None, 150, "source-a lists the track")
+        wait_until(lambda: len(songs(a)) == 2, 150, "source-a lists the songs")
+        wait_scans_idle(a)
         configure_server(creds, a, "source-a", ["local"], {"local": "Pull"})
         set_linking(a, "local", True)
         offer(creds, a, "local", a_music)
+        config = plugin_config(a)
+        next(e for e in config["Servers"] if e["Name"] == "local")["LinkMaxStreams"] = 1
+        save_plugin_config(a, config)
         configure_local(creds, local, ["source-a"], FullScanIntervalHours=0)
         config = plugin_config(local)
         entry = next(e for e in config["Servers"] if e["Name"] == "source-a")
@@ -3314,22 +3361,62 @@ def scenario_link_universal_audio(creds, apis):
         save_plugin_config(local, config)
         run_task(local, "ZooidUpdateTables")
         run_task(local, "ZooidDownloadContent")
-        # Jellyfin plays only video from a .strm, so a track in a Link mapping is copied instead.
-        link = os.path.join(local_dir, "Test Artist", "Test Album", f"01 - {track}.strm")
-        copy = os.path.join(local_dir, "Test Artist", "Test Album", f"01 - {track}.mp3")
-        expect(not os.path.exists(link) and os.path.exists(copy), "a track in a Link mapping is copied, never linked")
-        rows = [r for r in all_rows(local) if track in r["SourcePath"]]
-        expect(rows and rows[0]["StorageMode"] == "Copy", f"its row is a copy ({[r['StorageMode'] for r in rows]})")
+        links = [os.path.join(local_dir, artist, album, f"0{n} - {t}.strm") for n, t in enumerate(tracks, 1)]
+        for link in links:
+            expect(os.path.exists(link) and not os.path.exists(link[:-5] + ".mp3"), f"{os.path.basename(link)} is a link with no copy")
+            with open(link, encoding="utf-8") as f:
+                text = f.read()
+            expect("/Zooid/Audio/" in text, "it holds the /Zooid/Audio address")
+        expect(in_local(text.strip().replace("/Zooid/Audio/", "/Zooid/Videos/")) == "404", "the video route does not serve a song")
+        expect(in_local(text.strip()) == "403", "the audio route refuses a song nobody asked to play")
+        run_task(local, "ZooidUpdateTables")
+        rows = [r for r in all_rows(local) if tag in r["SourcePath"]]
+        expect(len(rows) == 2 and all(r["StorageMode"] == "Link" and r["Status"] == "Synced" for r in rows),
+               f"both rows stay settled links on the next sync ({[(r['StorageMode'], r['Status']) for r in rows]})")
+
         local.post("/Library/Refresh", None, expect=204)
-        wait_until(lambda: find_track(local) is not None, 150, "local lists the copied track")
-        item = find_track(local)
-        with open(os.path.join(source_dir, f"01 - {track}.mp3"), "rb") as f:
-            original = f.read()
-        for label, extra in (("with redirection left out", ""), ("with redirection asked for", "&EnableRedirection=true")):
-            status, headers, body = http(local, "GET", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3&EnableRemoteMedia=true{extra}")
-            location = headers.get("Location") or headers.get("location") or ""
-            expect(status in (200, 206) and body == original and "Zooid/Link" not in location,
-                   f"universal audio {label} plays the track itself ({status}, {len(body)} of {len(original)} bytes)")
+        wait_until(described, 180, "local shows both songs with their details")
+        for number, item in described().items():
+            expect(item["Name"] == tracks[number - 1] and item.get("Artists") == [artist] and item.get("AlbumArtist") == artist
+                   and item.get("Album") == album and item.get("IndexNumber") == number,
+                   f"song {number} has its title, artist, album and number ({item['Name']}, {item.get('Artists')}, {item.get('Album')}, {item.get('IndexNumber')})")
+            expect(all("Zooid" not in (s.get("Path") or "") for s in item.get("MediaSources") or []), "no response names the link's address")
+
+        def album_ready():
+            """Whether the album took its artist and cover from its songs."""
+            found = next((i for i in local.get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true")["Items"] if i["Name"] == album), None)
+            return found is not None and found.get("AlbumArtist") == artist and "Primary" in (found.get("ImageTags") or {})
+        wait_until(album_ready, 120, "the album has its artist and cover")
+
+        items = described()
+        # The source holds a finished stream for a while, so a play from the scenario before may still fill the limit.
+        wait_until(lambda: http(local, "GET", f"/Items/{items[1]['Id']}/File")[0] == 200, 120, "the one stream is free once earlier plays lapse")
+        for number, item in items.items():
+            with open(os.path.join(source_dir, f"0{number} - {tracks[number - 1]}.mp3"), "rb") as f:
+                original = f.read()
+            for label, path in (
+                    ("the file route", f"/Items/{item['Id']}/File"),
+                    ("the stream route with no playback request", f"/Audio/{item['Id']}/stream?static=true"),
+                    ("universal audio", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3"),
+                    ("universal audio asked to redirect", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3&EnableRemoteMedia=true&EnableRedirection=true")):
+                status, headers, body = http(local, "GET", path)
+                location = headers.get("Location") or headers.get("location") or ""
+                expect(status in (200, 206) and body == original and "Zooid" not in location,
+                       f"song {number} plays from {label} under a limit of one stream ({status}, {len(body)} of {len(original)} bytes)")
+        for label, path in (("the audio route", f"/Audio/{items[1]['Id']}/stream.mp3"), ("the video route", f"/Videos/{items[1]['Id']}/stream?static=true")):
+            status, _, body = http(local, "GET", path)
+            expect(b"Zooid" not in body and b"?k=" not in body, f"{label} never hands out the link ({status}, {len(body)} bytes)")
+        for method, payload in (("GET", None), ("POST", {"MediaSourceId": items[1]["Id"], "DeviceProfile": {"DirectPlayProfiles": [{"Type": "Audio", "Container": "mp3"}], "TranscodingProfiles": []}})):
+            status, info = local.call(method, f"/Items/{items[1]['Id']}/PlaybackInfo?UserId={lu}", payload)
+            sources = (info or {}).get("MediaSources") or []
+            expect(status == 200 and [s["Id"] for s in sources] == [items[1]["Id"]] and "Zooid" not in json.dumps(info),
+                   f"playback info by {method} offers the song alone, with no address ({status}, {len(sources)} source(s))")
+        after = described()
+        expect(after is not None and after[1].get("Artists") == [artist] and after[1].get("Album") == album, "the song keeps its details after it plays")
+        status, _, body = http(local, "GET", f"/Audio/{items[1]['Id']}/universal?UserId={lu}&Container=aac&AudioCodec=aac&TranscodingContainer=aac&TranscodingProtocol=http&MaxStreamingBitrate=64000")
+        expect(status == 200 and len(body) > 1000 and b"Zooid" not in body[:2000], f"a song transcodes ({status}, {len(body)} bytes)")
+        status = in_local(f"http://127.0.0.1:8096/Audio/{items[1]['Id']}/stream?static=true")
+        expect(status in ("401", "403"), f"a request with no user is refused ({status})")
     finally:
         configure_server(creds, a, "source-a", [])
         shutil.rmtree(os.path.join(STATE, "media", "source-a", "Music"), ignore_errors=True)
@@ -3426,7 +3513,7 @@ def scenario_chaos_tampered_links(creds, apis):
             row = film.row() or {}
             expect(open(film.link, encoding="utf-8").read() == content, f"a .strm holding {label} is left as it is, since Zooid no longer owns it")
             expect(row.get("Status") == "Errored" and "did not write" in (row.get("ErrorMessage") or ""), f"its row says why ({row.get('Status')})")
-            film.local.post("/Zooid/MarkSynced", {"SourceItemIds": [row.get("SourceItemId")]}, expect=200)
+            film.local.post("/Zooid/Sync/Content/Items/MarkSynced", {"SourceItemIds": [row.get("SourceItemId")]}, expect=200)
         # A .strm with nothing in it points nowhere, as one cut short by a power loss does, so it is written again.
         with open(film.link, "w", encoding="utf-8") as f:
             f.write("")
@@ -3440,7 +3527,7 @@ def scenario_chaos_tampered_links(creds, apis):
 
 
 def scenario_chaos_key_lost(creds, apis):
-    """Losing the link key invalidates every link's secret: each link's own address refuses until the next sync writes the link again, while direct play, which is streamed per user, carries on."""
+    """Losing the link key invalidates every link's secret: each link's own address refuses until the next content scan writes the link again, while direct play, which is streamed per user, carries on."""
     film = LinkedFilm(creds, apis).setup()
     try:
         with open(film.link, encoding="utf-8") as f:
@@ -3455,11 +3542,10 @@ def scenario_chaos_key_lost(creds, apis):
         # keeps working. A transcode reads the address, and waits for the link to be written again.
         expect(status == 200 and streamed == 200, f"direct play does not depend on the link's secret ({status}, {streamed})")
         run_task(film.local, "ZooidUpdateTables")
-        expect(film.row()["Status"] == "Queued", "the refresh sees the link is out of date and queues it")
-        run_task(film.local, "ZooidDownloadContent")
         with open(film.link, encoding="utf-8") as f:
             after = f.read()
-        expect(after != before and after.split("?k=")[0] == before.split("?k=")[0], "the link is written again with a new secret")
+        expect(after != before and after.split("?k=")[0] == before.split("?k=")[0], "the content scan alone writes the link again with a new secret")
+        expect(film.row()["Status"] == "Synced", "the link stays synced")
         status, _ = film.play_info()
         _, _, body = http(film.local, "GET", f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}")
         expect(status == 200 and body == film.original(), f"the rewritten link plays ({status})")
@@ -3499,10 +3585,10 @@ def scenario_chaos_storm(creds, apis):
     try:
         film.play_info()
         data = film.original()
-        started = time.time()
+        started = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(25) as pool:
             infos = list(pool.map(lambda _: film.local.call("POST", f"/Items/{film.item['Id']}/PlaybackInfo?userId={film.lu}", {}, raw=True)[0], range(50)))
-        expect(infos.count(200) == 50, f"fifty PlaybackInfo calls at once all answer ({sorted(set(infos))}, {time.time() - started:.1f}s)")
+        expect(infos.count(200) == 50, f"fifty PlaybackInfo calls at once all answer ({sorted(set(infos))}, {time.monotonic() - started:.1f}s)")
         path = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
         random_ranges = []
         rng = __import__("random").Random(7)
@@ -3510,11 +3596,11 @@ def scenario_chaos_storm(creds, apis):
             start = rng.randrange(0, len(data) - 1)
             end = min(len(data) - 1, start + rng.randrange(1, 65536))
             random_ranges.append((start, end))
-        started = time.time()
+        started = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(32) as pool:
             results = list(pool.map(lambda r: http(film.local, "GET", path, {"Range": f"bytes={r[0]}-{r[1]}"}), random_ranges))
         wrong = [r for r, (status, _, body) in zip(random_ranges, results) if status != 206 or body != data[r[0]:r[1] + 1]]
-        expect(not wrong, f"two hundred random ranges at once are all the source's bytes ({len(wrong)} wrong, {time.time() - started:.1f}s)")
+        expect(not wrong, f"two hundred random ranges at once are all the source's bytes ({len(wrong)} wrong, {time.monotonic() - started:.1f}s)")
         expect(healthy(film.local) and not plugin_errors("zooid-it-local", since), "local logged no unhandled error under the storm")
     finally:
         film.teardown()
@@ -3525,8 +3611,8 @@ def scenario_chaos_fuzz_routes(creds, apis):
     since = now_stamp()
     import random as _random
     rng = _random.Random(99)
-    targets = ["/Zooid/Peer/Stream/Check", "/Zooid/Peer/Playback", "/Zooid/Manage/Cache", "/Zooid/PromoteItems"]
-    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Videos/{g}", "/Zooid/Link/{g}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
+    targets = ["/Zooid/Peer/Links/Check", "/Zooid/Peer/Playback", "/Zooid/Peer/Manage/Cache", "/Zooid/Sync/Content/Items/Promote"]
+    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Items/{g}/Stream", "/Zooid/Peer/Items/not-a-guid/Stream", "/Zooid/Videos/{g}", "/Zooid/Videos/{g}?k={s}", "/Zooid/Audio/{g}?k={s}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Items/{g}/Stream?probe=maybe&userId={s}"]
     values = [None, 0, -1, 2**63, 1.5, True, "", " ", "x" * 70000, "\u0000‮", "../../etc/passwd", [], {}, [1, "a"], {"a": {"b": {"c": []}}}, "00000000-0000-0000-0000-000000000000"]
     fields = ["ServerId", "ItemId", "UserId", "SourceUserId", "SessionKey", "Event", "PositionTicks", "PoolSharePercent", "LinkCachePath", "SourceItemIds", "PlayMethod", "IsPaused"]
     statuses = {}
@@ -3592,10 +3678,10 @@ def scenario_chaos_scale(creds, apis):
         # A film held as a full copy, so this measures ordinary playback rather than a link.
         other = next(i for i in local.get("/Items?IncludeItemTypes=Movie,Episode&Recursive=true&Fields=Path")["Items"]
                      if not (i.get("Path") or "").endswith(".strm"))
-        started = time.time()
+        started = time.monotonic()
         for _ in range(samples):
             local.call("POST", f"/Items/{other['Id']}/PlaybackInfo?userId={lu}", {}, raw=True)
-        return (time.time() - started) * 1000 / samples
+        return (time.monotonic() - started) * 1000 / samples
 
     try:
         a.post("/Library/Refresh", None, expect=204)
@@ -3606,12 +3692,12 @@ def scenario_chaos_scale(creds, apis):
         set_linking(a, "local", True)
         configure_local(creds, local, ["source-a"], FullScanIntervalHours=0, MissingContentAction="Keep")
         set_storage(local, "source-a", "Movies", "Link")
-        started = time.time()
+        started = time.monotonic()
         run_task(local, "ZooidUpdateTables", timeout=900)
-        refreshed = time.time() - started
-        started = time.time()
+        refreshed = time.monotonic() - started
+        started = time.monotonic()
         run_task(local, "ZooidDownloadContent", timeout=900)
-        synced = time.time() - started
+        synced = time.monotonic() - started
         written = sum(os.path.exists(os.path.join(STATE, "media", "local", "Movies", t, f"{t}.strm")) for t in titles)
         expect(written == count, f"all {count} links are written ({written}; refresh {refreshed:.0f}s, sync {synced:.0f}s)")
         expect(synced < 120, f"writing {count} links takes under two minutes ({synced:.0f}s)")
@@ -4143,7 +4229,146 @@ def scenario_content_version_rule(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
 
 
+def history_films(creds, local, a):
+    """Turns history sync on for local and source-a, and returns two films both hold, each as its ID on source-a and here."""
+    configure_local(creds, local, ["source-a"], EnableHistorySync=True)
+    configure_server(creds, a, "source-a", [], EnableHistorySync=True)
+    run_task(local, "ZooidUpdateTables")
+    run_task(local, "ZooidDownloadContent")
+    wait_scans_idle(local)
+    theirs, mine = ({i["Path"]: i["Id"] for i in api.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"]} for api in (a, local))
+    shared = sorted(set(theirs) & set(mine))
+    assert len(shared) >= 2, f"history needs two films on both servers, found {len(shared)}"
+    return [(theirs[p], mine[p]) for p in shared[:2]]
+
+
+def scenario_history_direction(creds, apis, here, there, arrives_here, arrives_there):
+    """History travels only from a server that pushes to one that pulls, live and by the task, and all of it once both sides are Sync."""
+    local, a = apis["local"], apis["source-a"]
+    made = []
+    try:
+        (one_a, one_l), (two_a, two_l) = history_films(creds, local, a)
+        for api, name in ((a, "alice"), (local, "bob")):
+            made.append((api, api.post("/Users/New", {"Name": f"{name}-{uuid.uuid4().hex[:6]}", "Password": uuid.uuid4().hex}, expect=200)[1]["Id"]))
+        alice, bob = made[0][1], made[1][1]
+        set_entry(a, "local", Mode=there, HistoryUserIds=[alice])
+        set_entry(local, "source-a", Mode=here, HistoryMatches=[{"SourceUserId": alice, "SourceUserName": "alice", "LocalUserId": bob}])
+        run_task(local, "ZooidHistory")
+
+        a.post(f"/UserItems/{one_a}/UserData?userId={alice}", {"Played": True, "PlayCount": 2}, expect=200)
+        local.post(f"/UserItems/{two_l}/UserData?userId={bob}", {"Played": True, "PlayCount": 3}, expect=200)
+        if arrives_here:
+            wait_until(lambda: user_data(local, bob, one_l)["Played"], 60, "a film watched there is watched here within a minute")
+        if arrives_there:
+            wait_until(lambda: user_data(a, alice, two_a)["Played"], 60, "a film watched here is watched there within a minute")
+        run_task(local, "ZooidHistory")
+        if not arrives_here:
+            expect(not user_data(local, bob, one_l)["Played"], "nothing watched there reaches this server, live or by the task")
+        if not arrives_there:
+            expect(not user_data(a, alice, two_a)["Played"], "nothing watched here reaches that server, live or by the task")
+
+        set_entry(a, "local", Mode="Sync")
+        set_entry(local, "source-a", Mode="Sync")
+        wait_until(lambda: user_data(local, bob, one_l)["Played"] and user_data(a, alice, two_a)["Played"], 60,
+                   "setting both sides to Sync carries what came before within a minute")
+    finally:
+        for api, user_id in made:
+            api.call("DELETE", f"/Users/{user_id}")
+        reset_connections(creds, a, "source-a")
+        configure_local(creds, local, ["source-a", "source-b"])
+
+
+def scenario_history(creds, apis):
+    """A user source-a offers and local matches keeps one history on both servers, live and by the task, while every other user stays private and untouched."""
+    local, a = apis["local"], apis["source-a"]
+    made = []
+
+    def user(api, name):
+        """Adds a user and returns its id."""
+        user_id = api.post("/Users/New", {"Name": f"{name}-{tag}", "Password": uuid.uuid4().hex}, expect=200)[1]["Id"]
+        made.append((api, user_id))
+        return user_id
+
+    def mark(api, user_id, item, **data):
+        """Sets a user's data for an item."""
+        api.post(f"/UserItems/{item}/UserData?userId={user_id}", data, expect=200)
+
+    def sync_fails():
+        """Runs the history task, which ends as failed while a match cannot sync."""
+        try:
+            run_task(local, "ZooidHistory")
+            expect(False, "the task shows as failed while a match cannot sync")
+        except AssertionError as ex:
+            expect("History could not be synced" in str(ex), "the task shows as failed while a match cannot sync")
+
+    def matched(user_id, name, to):
+        """Returns one match of a user on source-a with one here."""
+        return {"SourceUserId": user_id, "SourceUserName": name, "LocalUserId": to}
+
+    tag = uuid.uuid4().hex[:6]
+    try:
+        (one_a, one_l), (two_a, two_l) = history_films(creds, local, a)
+        set_entry(local, "source-a", Mode="Sync")
+        set_entry(a, "local", Mode="Sync")
+        alice, private = user(a, "alice"), user(a, "private")
+        bob, other = user(local, "bob"), user(local, "other")
+        peer = creds["servers"]["source-a"]["zooidId"]
+
+        expect(local.get(f"/Zooid/Sync/History/Users/{peer}") == [], "nobody is offered until an admin offers them")
+        set_entry(a, "local", HistoryUserIds=[alice])
+        offered = local.get(f"/Zooid/Sync/History/Users/{peer}")
+        expect([u["Name"] for u in offered] == [f"alice-{tag}"], f"local sees only the offered user ({offered})")
+
+        # History from before the match, on both sides, and on a user nobody picked.
+        mark(a, alice, one_a, Played=True, PlayCount=1, LastPlayedDate="2026-01-02T03:04:05Z")
+        mark(local, bob, two_l, PlaybackPositionTicks=7000000, Played=False)
+        mark(a, private, two_a, Played=True, PlayCount=3)
+        set_entry(local, "source-a", HistoryMatches=[matched(alice, "alice", bob)])
+        run_task(local, "ZooidHistory")
+        expect(user_data(local, bob, one_l)["Played"], "the first sync brings a watched film here")
+        expect(user_data(a, alice, two_a)["PlaybackPositionTicks"] == 7000000, "and the resume position there")
+        expect(not user_data(a, private, one_a)["Played"] and not user_data(local, other, one_l)["Played"], "users nobody picked are untouched")
+
+        # Live, both ways, unwatching included.
+        assert user_data(local, bob, one_l)["Played"], "the live checks need the first sync"
+        mark(a, alice, one_a, Played=False, PlayCount=0, PlaybackPositionTicks=0)
+        wait_until(lambda: not user_data(local, bob, one_l)["Played"], 60, "a film marked unwatched there is unwatched here within a minute")
+        mark(local, bob, one_l, Played=True, PlayCount=4)
+        wait_until(lambda: user_data(a, alice, one_a)["Played"], 60, "a film watched here is watched there within a minute")
+        expect(user_data(a, alice, one_a)["PlayCount"] == 4, "with its play count")
+        mark(local, bob, one_l, Played=True, PlayCount=4, IsFavorite=True)
+        mark(local, bob, two_l, PlaybackPositionTicks=9000000, Played=False)
+        wait_until(lambda: user_data(a, alice, two_a)["PlaybackPositionTicks"] == 9000000, 60, "a later resume position arrives")
+        expect(not user_data(a, alice, one_a)["IsFavorite"], "a favorite stays here while favorites are not synced")
+        rows = local.get("/Zooid/Sync/History/Items?take=200")
+        expect(rows["TotalCount"] >= 2 and all(r["UserName"] == f"bob-{tag}" for r in rows["Items"]), f"the History page lists only the matched user ({rows['TotalCount']})")
+        expect(a.get("/Zooid/Sync/History/Items")["TotalCount"] == 0, "the offering server lists nothing about who was matched")
+
+        # A match with someone who is not offered, and an offer taken back.
+        set_entry(local, "source-a", HistoryMatches=[matched(private, "private", other)])
+        sync_fails()
+        expect(not user_data(local, other, two_l)["Played"], "a user who is not offered gives nothing, even by id")
+        expect(local.get("/Zooid/Sync/History/Status")["Errored"] == 1, "and the match shows as failed")
+        set_entry(local, "source-a", HistoryMatches=[matched(alice, "alice", bob)])
+        run_task(local, "ZooidHistory")
+        set_entry(a, "local", HistoryUserIds=[])
+        mark(a, alice, two_a, Played=True, PlayCount=1, PlaybackPositionTicks=0)
+        sync_fails()
+        expect(not user_data(local, bob, two_l)["Played"], "a user no longer offered stops syncing")
+
+        restart_container("local", local)
+        expect(entry_of(plugin_config(local), creds, "source-a")["HistoryMatches"][0]["LocalUserId"] == bob, "the match survives a restart")
+    finally:
+        for api, user_id in made:
+            api.call("DELETE", f"/Users/{user_id}")
+        reset_connections(creds, a, "source-a")
+        configure_local(creds, local, ["source-a", "source-b"])
+
+
 SCENARIOS = [
+    ("history: an offered and matched user syncs, and nobody else", scenario_history),
+    ("history: a Pull connection takes and sends nothing", lambda c, a: scenario_history_direction(c, a, "Pull", "Push", True, False)),
+    ("history: a Push connection sends and takes nothing", lambda c, a: scenario_history_direction(c, a, "Push", "Pull", False, True)),
     ("content priority across two sources, movies and a show", scenario_content_priority),
     ("content: ranking another server first keeps the held copy", scenario_reorder_keeps_held),
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),
@@ -4178,6 +4403,7 @@ SCENARIOS = [
     ("links: a link is not passed on to a third server", scenario_link_not_reshared),
     ("links: transcoding a link to HLS", scenario_link_hls),
     ("links: hostile requests are refused", scenario_link_hostile),
+    ("links: a content scan updates an old link address", scenario_link_old_address),
     ("links: a source that is down", scenario_link_source_down),
     ("links: restarts keep links working", scenario_link_restarts),
     ("connections: a restart after a failed scan keeps every connection", scenario_restart_keeps_failed_scan),
@@ -4188,7 +4414,7 @@ SCENARIOS = [
     ("links: a full disk never stops links", scenario_link_full_disk),
     ("links: parallel streams respect the limit", scenario_link_parallel_limit),
     ("links: a second source stands in when the first cannot", scenario_link_fallback),
-    ("links: universal audio never redirects to a link", scenario_link_universal_audio),
+    ("links: songs link at the audio route, show their details and play", scenario_link_songs),
     ("links: subtitles inside an MKV", scenario_link_embedded_subtitles),
     ("chaos: the source is killed mid-stream", scenario_chaos_kill_source_midstream),
     ("chaos: tampered, emptied, and deleted links", scenario_chaos_tampered_links),
@@ -4223,6 +4449,9 @@ def expect(condition, message):
 
 def run_scenarios(creds, apis):
     """Runs every scenario, or only those whose title contains one of the words given after the command."""
+    if sys.platform == "darwin":
+        # The waits here pause with the pool while a Mac sleeps, but a sleeping Mac also drops connections, so it is kept awake until this ends.
+        subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())])
     POOL_APIS.clear()
     POOL_APIS.update(apis)
     # Every scenario starts on a pool whose servers are all connected, the way setup left it.

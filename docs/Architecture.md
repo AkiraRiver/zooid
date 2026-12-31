@@ -129,7 +129,7 @@ The classes live in `Services/Connections/`. The operator routes are on `Connect
 
 1. `POST /zooid/connections/codes` calls `JoinService.MakeCode`. A `JoinCode` holds this server's ID, the address to call, a one time secret, and an expiry 24 hours out. It is written as `zooid1.` and base64url JSON.
 2. `ConnectStore` keeps the code as an `IssuedJoinCode`, keyed by a hash of its secret, with whether using it connects at once. Its file is `<Jellyfin data>/zooid/zooid-connect.json`, encrypted with `SecretProtector`.
-3. The other server pastes the code into `POST /zooid/connections/join`. `JoinService.JoinAsync` sends a `JoinRequest` through `HttpJoinTransport` to `POST /zooid/connect/join`, with the code's ID in place of its secret, the joiner's public identity, and `JoinProof.Joiner`.
+3. The other server pastes the code into `POST /zooid/connections/join`. `JoinService.JoinAsync` sends a `JoinRequest` through `HttpJoinTransport` to `POST /zooid/peer/connect/join`, with the code's ID in place of its secret, the joiner's public identity, and `JoinProof.Joiner`.
 4. `ConnectController.Join` counts the caller in `JoinRateLimiter` and calls `JoinService.Answer`. It checks that the code is open and unused by another server, that the joiner's ID is its key's own, that the joiner is not blocked, and that the proof matches.
 5. When the code connects at once, or the joiner is already accepted, `ConnectionBook.Accept` adds the connection and the answer carries `JoinProof.Host`, which covers both servers' keys. Otherwise the join waits as a `PendingConnection` and the answer is `202`.
 6. An admin accepts a waiting join with `POST /zooid/connections/pending/{kind}/{serverid}/accept`. The join finishes the next time the joiner asks. `OutgoingJoinRetrier` asks every five minutes, and an admin on the joining side asks at once with `POST /zooid/connections/outgoing/{serverid}/retry` or drops the join with `DELETE /zooid/connections/outgoing/{serverid}`.
@@ -143,11 +143,11 @@ The classes live in `Services/Connections/`. The operator routes are on `Connect
 
 `IntroductionService` lets one connection introduce two of its connections to each other. Both must agree.
 
-1. The introducer asks one server, through `POST /zooid/connect/introduceask`, to agree to meet the other.
-2. That server signs an `IntroductionTicket` with its signing key. The ticket names the server it agrees to meet and the introducer, carries its own keys, and lasts 14 days. It signs at once and answers with the ticket when the introducer is its manager. Otherwise the ask waits for its admin, and once the admin agrees it sends the ticket to the introducer through `POST /zooid/connect/ticket`.
-3. The introducer checks the ticket and carries it to the other server through `POST /zooid/connect/introduce`.
+1. The introducer asks one server, through `POST /zooid/peer/connect/introduceask`, to agree to meet the other.
+2. That server signs an `IntroductionTicket` with its signing key. The ticket names the server it agrees to meet and the introducer, carries its own keys, and lasts 14 days. It signs at once and answers with the ticket when the introducer is its manager. Otherwise the ask waits for its admin, and once the admin agrees it sends the ticket to the introducer through `POST /zooid/peer/connect/ticket`.
+3. The introducer checks the ticket and carries it to the other server through `POST /zooid/peer/connect/introduce`.
 4. The other server keeps the introduction as a `PendingConnection`. It accepts at once when the introducer is its manager, and otherwise waits for its admin.
-5. On accept, it sends a `TicketJoin` signed with its own signing key to `POST /zooid/connect/ticketjoin` on the introduced server. The introduced server checks that the ticket is its own, names the joiner, and is unused, and that the joiner's signature holds.
+5. On accept, it sends a `TicketJoin` signed with its own signing key to `POST /zooid/peer/connect/ticketjoin` on the introduced server. The introduced server checks that the ticket is its own, names the joiner, and is unused, and that the joiner's signature holds.
 6. Both sides call `ConnectionBook.Accept`.
 
 The introducer only carries the ticket, so it cannot swap a key or introduce a server to anyone it did not agree to meet. The address an introduction carries may be private only when the accepting server's own entry for the introducer allows private addresses.
@@ -169,7 +169,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 * `ZooidSigningHandler` signs every request that carries the `ZooidSigningHandler.Connection` option. `ConnectionOptionHandler` sets it on every `SourceServerClient` request, and `PeerCaller` sets it on its own.
 * `ZooidSignedAttribute` puts `ZooidSignedFilter` on a controller or route. The filter reads the body, up to 16 MiB, and asks `RequestVerifier.Check`.
 * The check passes when the request is addressed to this server, comes from an accepted and enabled connection that is not blocked, carries a good signature, has a time inside the window, uses a nonce not seen before, and comes from inside the connection's address lock. The lock is checked last, so only a call that proves its sender is recorded with its address.
-* A route marked `ZooidEndsConnectionAttribute` skips only the enabled and address lock checks. The filter passes the mark to `RequestVerifier.Check`. Only `POST /zooid/connect/disconnect` carries it, since it only removes the caller.
+* A route marked `ZooidEndsConnectionAttribute` skips only the enabled and address lock checks. The filter passes the mark to `RequestVerifier.Check`. Only `POST /zooid/peer/connect/disconnect` carries it, since it only removes the caller.
 * Every refusal answers `403` with no reason. The reason goes to the server log.
 * A route reads the sending connection with `ZooidSignedFilter.ConnectionOf`, or its entry and Plays as user with `ZooidCaller`. The signature says who sent a request.
 * The filter holds the answer until it is whole and signs it with `RequestSignature.CanonicalAnswer`, which covers the status, the body hash, both IDs, the request's nonce, and the time. `RequestSigner.VerifyAnswer` checks it before anything reads it.
@@ -187,11 +187,11 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
     * A host name allows the addresses DNS gives for it. `AddressLock` keeps them for `AddressLock.Fresh`, 5 minutes, then looks the name up again in the background while calls use the old addresses. Only the first look up of a name holds a call, for up to 2 seconds. A failed look up allows nothing and is tried again after a minute.
     * `AddressLock.Note` keeps each connection's last caller address in memory, and `GET /zooid/connections` hands it to the editor. A refused address is logged as a warning once an hour for each connection.
 * **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It saves the block first, drops what waits from that server, and then disconnects the connection as **Disconnect** does, so a call that fails or runs out of time leaves the block in place. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
-* **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`, which calls `DisconnectService.DisconnectAsync`. Through `PeerCaller` it calls `POST /zooid/connect/disconnect` on the other server, with a limit of `DisconnectService.TellLimit`, which is 10 seconds. The call takes only that limit, never the admin's request token, so a dropped page request still ends the connection here. A server that cannot be reached, refuses, or does not answer in time gets one warning in the server log and never stops the disconnect. It then calls `ConnectionBook.Disconnect`, and `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Copies stay. A connection the other server ended during the call is already gone, and `DisconnectAsync` still reports it as disconnected.
-* The other server takes `POST /zooid/connect/disconnect` with `DisconnectService.Disconnected`. It finds the caller from the signature and disconnects it the same way, without calling back. It takes a caller that is turned off here or outside its address lock. `ZooidSignedFilter` reads the pair key before the route runs, so the answer is signed after the connection is gone.
+* **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`, which calls `DisconnectService.DisconnectAsync`. Through `PeerCaller` it calls `POST /zooid/peer/connect/disconnect` on the other server, with a limit of `DisconnectService.TellLimit`, which is 10 seconds. The call takes only that limit, never the admin's request token, so a dropped page request still ends the connection here. A server that cannot be reached, refuses, or does not answer in time gets one warning in the server log and never stops the disconnect. It then calls `ConnectionBook.Disconnect`, and `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Copies stay. A connection the other server ended during the call is already gone, and `DisconnectAsync` still reports it as disconnected.
+* The other server takes `POST /zooid/peer/connect/disconnect` with `DisconnectService.Disconnected`. It finds the caller from the signature and disconnects it the same way, without calling back. It takes a caller that is turned off here or outside its address lock. `ZooidSignedFilter` reads the pair key before the route runs, so the answer is signed after the connection is gone.
 * **Manager** is `ManagerServerId`. `ConnectionBook.IsManager` lets an introduction from the manager go ahead without the admin, both the ask and the introduction itself.
     * The manager may also read and change this server's cache settings and connections through `ZooidManageController`, which answers only the signed caller `ConnectionBook.IsManager` names. `ManagedSettings` writes each change into a copy, and `IPluginConfigurationManager.ReplaceConfiguration` saves it as a settings page save does. The manager's own connection stays on and keeps its address lock, and a library mapping's local folders must sit inside that library's folders here. Each save writes an Activity page entry.
-    * `ManagerNotifier` tells the manager through `POST /zooid/manage/notice`, at start, when **Manager** changes, every two minutes until it hears, and every six hours after. A replaced manager is told it is not one. The manager records it as `SourceServer.ManagedHere`, and `ManagedController` proxies its **Manage** sidecar to the managed server.
+    * `ManagerNotifier` tells the manager through `POST /zooid/peer/manage/notice`, at start, when **Manager** changes, every two minutes until it hears, and every six hours after. A replaced manager is told it is not one. The manager records it as `SourceServer.ManagedHere`, and `ManagedController` proxies its **Manage** sidecar to the managed server.
 
 ### Alternative URLs
 
@@ -199,7 +199,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 ### Protocol
 
-`Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `1`. Every signed request carries them in its headers, and a Peer request also carries the plugin version in `X-Zooid-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap or the caller sends no protocol. It is on every peer route but `GET /zooid/peer/capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
+`Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `2`. Every signed request carries them in its headers, and a Peer request also carries the plugin version in `X-Zooid-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap or the caller sends no protocol. It is on every peer route but `GET /zooid/peer/capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
 
 ### API
 
@@ -208,14 +208,14 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, vouches, media segments, stamps |
 | `PeerController.Videos` | `/zooid/peer/videos` | Signed | The playlist and segments of a transcode this server runs for a link, the subtitles and fonts inside a file, and the speed test |
 | `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, link details, link images, this server's links, removals, copies |
-| `ZooidCatalogController` | `/zooid/catalog` | Signed | The offered libraries and a page of their items |
-| `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
-| `ZooidDepotController` | `/zooid/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
-| `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
-| `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
-| `LinkController` | `/zooid/videos`, `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
-| `ZooidManageController` | `/zooid/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
-| `ManagedController` | `/zooid/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
+| `ZooidCatalogController` | `/zooid/peer/catalog` | Signed | The offered libraries and a page of their items |
+| `ZooidContentController` | `/zooid/peer` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
+| `ZooidDepotController` | `/zooid/peer/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
+| `ZooidMetadataController` | `/zooid/peer` | Signed | An item's image list and each image |
+| `ConnectController` | `/zooid/peer/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
+| `LinkController` | `/zooid/videos`, `/zooid/audio`, `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
+| `ZooidManageController` | `/zooid/peer/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
+| `ManagedController` | `/zooid/connections/{serverid}/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
 | `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, the speed test, and stamp lookups |
 | `ConfigurationController` | `/zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
@@ -231,7 +231,7 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 | **Sync content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `ReadHoldingsTask` when the scan succeeded, then `SyncCollectionsTask` |
 | **Sync information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
 
-**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. **Fill pool cache** (`FillPoolTask`) runs daily at 6:00, while this server is a holder with content sync on, and fills up to **Files per run** and **Size per run (GB)** through `PoolRunBudget`. `ReadHoldingsTask` skips while a fill runs, since the fill read the holdings at its start. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
+**Sync history** (`SyncHistoryTask`) also runs every six hours, while history sync is on. **Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. **Fill pool cache** (`FillPoolTask`) runs daily at 6:00, while this server is a holder with content sync on, and fills up to **Files per run** and **Size per run (GB)** through `PoolRunBudget`. `ReadHoldingsTask` skips while a fill runs, since the fill read the holdings at its start. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/config/tasks/{taskkey}/run` starts a single step from a sync type's tool.
 
 The task bases live in `Tasks/Common/`.
 
@@ -251,7 +251,7 @@ Every sync type follows the same path. A scan task reads the sources and fills a
 | People | `RefreshPeopleSyncTableTask` | `PeopleSyncItems` | `SyncMissingPeopleTask` |
 
 * Each table has a manager on `SyncTableManagerBase` in `Services/Database/`.
-* Scans read a source through `/zooid/catalog`, so a source answers only for the libraries it offers this server, as the connection's Plays as user sees them. `CatalogService` answers on the source.
+* Scans read a source through `/zooid/peer/catalog`, so a source answers only for the libraries it offers this server, as the connection's Plays as user sees them. `CatalogService` answers on the source.
 * When several sources offer the same item, `RefreshSyncTaskBase.CollectAsync` lets one speak for it. Rank decides unless the task's `ContestAsync` names another.
 * Content settles a file two connections offer for the same place with `UpdateSyncTablesTask.ContestAsync`, by the mapping's version rule. See [Versions](#versions).
 * On a scan that lists only what was edited, `UpdateSyncTablesTask.ApplyReportedRemovalsAsync` asks each source for `GET /zooid/peer/changes`, the files that left its library, which the source keeps in `RemovedItems`.
@@ -283,9 +283,9 @@ A `LibraryMapping` joins an offered library of a connection to a library and roo
 ### Piece Lists
 
 * A `PieceList` is the SHA-256 of each 1 MiB piece of a file. `PieceList.FileId` is the file's size and a hash of its piece list, the same on every server for the same bytes.
-* On the source, `PieceHasher` hashes a file the first time a connection asks `GET /zooid/content/pieces/{itemid}`, one file at a time in the background. Until it is done, the answer says to ask again later.
+* On the source, `PieceHasher` hashes a file the first time a connection asks `GET /zooid/peer/items/{itemid}/pieces`, one file at a time in the background. Until it is done, the answer says to ask again later.
 * `PieceListStore` keeps each list by path, size, and modified time, so a file is hashed once.
-* `DownloadService` downloads through `GET /zooid/content/file/{itemid}`, which serves ranges and a validator, so a copy that stopped resumes. `DownloadService.CheckPiecesAsync` then hashes the copy and compares it with the source's list.
+* `DownloadService` downloads through `GET /zooid/peer/items/{itemid}/file`, which serves ranges and a validator, so a copy that stopped resumes. `DownloadService.CheckPiecesAsync` then hashes the copy and compares it with the source's list.
 
 ### Origins
 
@@ -322,18 +322,18 @@ A change travels as a hint that names the object, never the value. The receiver 
 
 ## Links
 
-A link is a `.strm` holding an address on the linking server itself, `/zooid/videos/{linkid}?k={secret}`. The secret is an HMAC keyed by `zooid-link.key` in Jellyfin's data folder, so no credential for the source is ever written to a file.
+A link is a `.strm` holding an address on the linking server itself, `/zooid/videos/{linkid}?k={secret}` for a video and `/zooid/audio/{linkid}?k={secret}` for a song. The secret is an HMAC keyed by `zooid-link.key` in Jellyfin's data folder, so no credential for the source is ever written to a file.
 
 | Step | Where |
 | :--- | :--- |
 | Write the `.strm`, `.nfo`, and subtitles | `LinkWriter`, `LinkFiles`, `LinkNfo` |
 | Give the link the source's media info, chapter images, and trickplay | `LinkMediaInfo`, `LinkProbe` |
-| Ask the source whether a user may play | `LinkPlaybackFilter`, `LinkAccess`, `POST /zooid/peer/stream/check` |
+| Ask the source whether a user may play | `LinkPlaybackFilter`, `LinkAccess`, `POST /zooid/peer/links/check` |
 | Fall back to another server that holds the file | `LinkFallback`, `LinkHealth`, `StandInScore` with each server's `ReaderRating` |
-| Stand in from a holder's pool cache | `HoldingsBook`, `LinkAccess`, `HolderRoute`, then `LinkStreamer.OpenHolderAsync` through `GET /zooid/depot/file/{fileid}`, with every piece checked by `PieceCheckedStream` |
+| Stand in from a holder's pool cache | `HoldingsBook`, `LinkAccess`, `HolderRoute`, then `LinkStreamer.OpenHolderAsync` through `GET /zooid/peer/depot/items/{fileid}/file`, with every piece checked by `PieceCheckedStream` |
 | Allow the stream for a short time | `LinkGrants` |
 | Serve the address in the `.strm` | `LinkController`, which accepts only this server's own requests |
-| Stream the bytes | `LinkStreamer`, from the link cache or `GET /zooid/peer/stream/{itemid}` |
+| Stream the bytes | `LinkStreamer`, from the link cache or `GET /zooid/peer/items/{itemid}/stream` |
 | Hand a transcode to the source | `LinkPlaybackFilter`, `LinkTranscoder`, `LinkRelayResult`, with `LinkTranscodeQuery`, `LinkTranscodePlaylist`, and `LinkTracks` choosing what crosses |
 | Transcode on the source | `PeerController.Videos`, then `LinkTranscodes`, which runs Jellyfin's own HLS actions inside the signed request as the **Plays as** user, through `JellyfinActions` |
 | Take subtitles and fonts from the source | `LinkPlaybackFilter`, `LinkTrackReader`, then `LinkTrackFiles` on the source, which runs Jellyfin's own actions the same way |
@@ -345,7 +345,7 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/vid
 | Keep played links locally | `LinkCache`, `LinkCacheFiller` |
 | Check each link still streams | `LinkVerifier` through `POST /zooid/peer/links/describe`, during **Sync content** |
 | Move a link to another holder | `LinkRehomer` |
-| Hold a title as a copy | `AlwaysKeep`, `KeptCopies/Unkeep` |
+| Hold a title as a copy | `AlwaysKeep`, `POST /zooid/sync/content/items/unkeep` |
 
 `SyncItems.StorageMode` is `Copy`, `Link`, `Promoting` for a link becoming a copy, or `Unkeeping` for a copy going back to a link.
 
@@ -357,19 +357,19 @@ A holder keeps whole titles in its pool cache for its connections. The classes l
 | :--- | :--- |
 | Fill the pool on a schedule, up to Files per run and Size per run | `FillPoolTask`, which runs `DepotRunner` with a `PoolRunBudget` |
 | Read every connection's holdings on each **Sync content** run | `ReadHoldingsTask`, which runs `DepotRunner.RefreshHoldingsAsync` |
-| Read every connection's holdings, kept when one cannot be asked | `HoldingsBook` through `POST /zooid/depot/holdings`, carrying the vouches `VouchCollector` gathers |
+| Read every connection's holdings, kept when one cannot be asked | `HoldingsBook` through `POST /zooid/peer/depot/holdings`, carrying the vouches `VouchCollector` gathers |
 | Gather a vouch from each source this server pulls content from, kept until 10 minutes before it runs out | `VouchCollector` through `GET /zooid/peer/vouch` on each source |
 | Give a connection a signed vouch about itself, and check one | `PeerController.Vouch`, with `ConnectionVouch` |
 | Name a source's titles only to its own connections | `ZooidDepotController.Holdings`, which checks each vouch with the source's signing key and calls no source |
-| Turn link rows into whole titles and score them | `PoolTitles`, with plays from `POST /zooid/content/plays` |
+| Turn link rows into whole titles and score them | `PoolTitles`, with plays from `POST /zooid/peer/plays` |
 | Plan the spread across every known holder | `DepotPlanner`, by score and weighted rendezvous hashing, with the film and series swap limits |
-| Fill one file, piece list first, then check it | `PoolFiller` through `GET /zooid/content/pieces/{itemid}` and `GET /zooid/content/file/{itemid}` |
+| Fill one file, piece list first, then check it | `PoolFiller` through `GET /zooid/peer/items/{itemid}/pieces` and `GET /zooid/peer/items/{itemid}/file` |
 | Keep the files, the index, the marker, and **Storage offline** | `PoolStore` |
 | Share one budget with the link cache | `LinkCache.Pool`, `LinkCache.ReservePoolRoom`, and `LinkCache.MakeRoom`, which drops pool files before cached links |
 | Count **Monthly data** | `PoolAllowance`, kept in `<Jellyfin data>/zooid/zooid-pool-data.json` |
 | Sign and check the permit a holder needs | `FilePermit`, given by `ZooidContentController.Pieces` and checked by `ZooidDepotController.PoolFile` |
 | Serve a pool file within the stream limits | `ZooidDepotController`, `LinkSessions`, Stolon's `ThrottledReadStream` and `MeteredReadStream` |
-| Show the pool cache on the **Storage** page | `GET /zooid/poolcache` and `GET /zooid/poolcache/titles` in `ConfigurationController.Pool` |
+| Show the pool cache on the **Storage** page | `GET /zooid/cache/pool` and `GET /zooid/cache/pool/titles` in `ConfigurationController.Pool` |
 
 * The pool's index is `index.json` in the pool's folder, and its marker is `zooid-pool.id`. `PoolStore` holds the index in memory and saves when each file was last read at most every five minutes. A pool whose marker is missing or does not match reads as **Storage offline**, so it neither fills, drops, nor serves.
 * Every holder plans for every holder it knows the same way, and acts only on its own part.
@@ -383,7 +383,7 @@ Zooid is also a metadata and image provider that Jellyfin calls on a refresh, an
 | :--- | :--- |
 | Answer Jellyfin for each media type | `PeerMetadataProvider<TItem, TInfo>` and its subclasses, and `PeerImageProvider`, each in a file of its own in `Services/Providers/` |
 | List the sources that can answer a lookup | `ParentDirectory` |
-| Find the item on a source and read its metadata and images | `PeerMetadataSource`, through `POST /zooid/peer/lookup` and `/zooid/metadata/images` |
+| Find the item on a source and read its metadata and images | `PeerMetadataSource`, through `POST /zooid/peer/lookup` and `/zooid/peer/items/{itemid}/images` |
 | Keep the fill from being announced as an edit made here | `ProviderFills` |
 | Read the sources' media segments into each Metadata row on a scan, and write them to the local segment table on sync | `RefreshMetadataSyncTableTask` through `POST /zooid/peer/segments` and `MediaSegmentsValue.Choose`, then `SyncMissingMetadataTask` into `MediaSegmentStore` |
 | Answer the source's media segments, with the server they were first made on | `PeerSegmentReader` |
@@ -395,11 +395,11 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 
 ## Database
 
-`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. No older schema is brought forward, so a database from one is kept as an `.older-*` backup and a fresh one started. The three newest backups of each kind stay.
+`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. `SyncSchema.Migrate` brings a database from schema 2 forward by adding the tables it lacks. One from an older schema is kept as an `.older-*` backup, and a fresh one is started. The three newest backups of each kind stay.
 
 `Services/Database/SyncSchema` creates every table and holds the version.
 
-* `CurrentSchemaVersion` is the schema this build writes, which is `2`.
+* `CurrentSchemaVersion` is the schema this build writes, which is `3`.
 * `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `2`. It rises only when a step alters or deletes something older code relies on.
 * A schema step raises `CurrentSchemaVersion` and adds the step that brings the version before it forward.
 
@@ -422,8 +422,23 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | `PieceLists` | The piece list of each file this server serves or holds, by path, size, and time | `PieceListStore` |
 | `MovedUserData` | Each user's watch state for files whose title folder moved | `MovedUserDataStore` |
 | `HandDeletions` | Files and titles a user deleted here by hand | `HandDeletionStore` |
+| `HistoryChanges` | The last change to each file of each synced user, numbered in order | `HistoryStore` |
+| `HistoryItems` | The state each match last agreed on for each file | `HistoryStore` |
+| `HistoryProgress` | How far each match has read the changes on both sides | `HistoryStore` |
 
 The three sync table managers extend `SyncTableManagerBase`, and every other store extends `QueueStoreBase`. Both write under the database's one write lock, and neither opens the database until it is first used. Both read and bind column values through `SqlValues`, which stores every time as UTC round trip text.
+
+## History
+
+History sync lives in `Services/History/` and shares nothing with the sync tables or hints. The server that matched a user does all the work, and the server that offers the user only answers.
+
+* `HistoryOffer` answers a connection. It checks `HistoryUserIds` on every call, and reads items through `CatalogService.ReadRule`, so only files in offered libraries are named or written.
+* `HistorySync` runs a match. It reads the changes after the number in `HistoryProgress`, or everything on a full run, pairs files through `HistoryPaths`, and settles each pair through `HistoryMerge`.
+* `HistoryMerge` compares both states with the one last agreed on. It gives the same answer with the sides swapped, so two servers that both match a pair settle on one state. `Follow` is its one way form, for a file only one side takes.
+* Each run first asks whether the other server takes changes, and combines that with this side's `Pulls` and `Pushes`. A direction that carries nothing is stored as -1 in `HistoryProgress`, so everything is compared once it opens. Files a user here touched are not asked about while nothing travels there.
+* A write to the other server carries the state that was read. When the file holds another state by then, nothing is written, the current state comes back, and the pair is merged again.
+* `HistoryWorker` listens to `UserDataSaved`, numbers each change to a synced user in `HistoryChanges`, and syncs the matches it touches on connections this server pushes to. For an offered user it calls, on those same connections, `POST /zooid/peer/history/changed`, which names nobody, and the other server reads what is new when it pulls from this one. `ApplyGuard` keeps its own writes from being heard as changes.
+* `ManagedSettings.ConnectionsOf` leaves both user lists out of what a manager reads.
 
 ## Config Pages
 
@@ -433,18 +448,19 @@ Each tool calls these routes through `apiRequest` or a table's `endpoint`.
 
 | Tool | Page | Calls |
 | :--- | :--- | :--- |
-| **Dashboard** | `zooid_dashboard.html` | `/zooid/status`, `/zooid/metadatastatus`, `/zooid/peoplestatus`, `/zooid/hints`, `/zooid/hints/checkpeer`, `/zooid/statistics`, `/zooid/activity`, `/zooid/connections` |
-| **Queue** | `zooid_queue.html` and `zooid_sync_queue.js` | `/zooid/hints`, `/zooid/hints/rows`, `/zooid/hints/run`, `/zooid/hints/unmatched`, `/zooid/hints/failed`, `/zooid/hints/failed/retry`, `/zooid/hints/outbound/{id}`, `/zooid/hints/inbound/{id}`, `/zooid/imageproxy` |
-| **Content** | `zooid_content.html` and `zooid_sync_content.js` | `/zooid/items`, `/zooid/status`, `/zooid/pendingsize`, `/zooid/retryerroreditems`, `/zooid/ignoreitems`, `/zooid/queueitems`, `/zooid/promoteitems`, `/zooid/marksynced`, `/zooid/deletelocalitems`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |
-| **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `/zooid/metadataitems`, `/zooid/metadataitems/{id}`, `/zooid/metadataitems/queue`, `/zooid/metadataitems/ignore`, `/zooid/metadatastatus`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |
-| **People** | `zooid_people.html` and `zooid_sync_people.js` | `/zooid/peopleitems`, `/zooid/peopleitems/{id}`, `/zooid/peopleitems/queue`, `/zooid/peopleitems/ignore`, `/zooid/peoplestatus`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |
-| **Connections** | `zooid_connections.html` | `/zooid/connections`, `/zooid/connections/rows`, `/zooid/connections/codes`, `/zooid/connections/codes/{codeid}`, `/zooid/connections/join`, `/zooid/connections/outgoing/{serverid}`, `/zooid/connections/outgoing/{serverid}/retry`, `/zooid/connections/pending/{kind}/{serverid}/accept`, `/zooid/connections/pending/{kind}/{serverid}/reject`, `/zooid/connections/pending/{kind}/{serverid}/ignore`, `/zooid/connections/introduce`, `/zooid/connections/{serverid}/disconnect`, `/zooid/connections/{serverid}/block`, `/zooid/getsourcelibraries` |
-| **Storage** | `zooid_storage.html` | `/zooid/librarystorage`, `/zooid/items`, `/zooid/sourcelibraryitems`, `/zooid/keptcopies/unkeep`, `/zooid/linkcache`, `/zooid/linkcache/remove`, `/zooid/poolcache`, `/zooid/poolcache/titles`, `/zooid/imageproxy` |
-| **Statistics** | `zooid_statistics.html` | `/zooid/statistics`, `/zooid/poolcache/space` |
-| **Settings** | `zooid_settings.html` | `/zooid/connections`, `/zooid/linkcache`, `/zooid/linkcache/clear` |
-| **Troubleshooting** | `zooid_troubleshooting.html` | `/zooid/tables`, `/zooid/reset/{table}`, `/zooid/connections/identity/renew` |
+| **Dashboard** | `zooid_dashboard.html` | `/zooid/sync/content/status`, `/zooid/sync/metadata/status`, `/zooid/sync/people/status`, `/zooid/sync/history/status`, `/zooid/hints`, `/zooid/hints/checkpeer`, `/zooid/statistics`, `/zooid/activity`, `/zooid/connections` |
+| **Queue** | `zooid_queue.html` and `zooid_sync_queue.js` | `/zooid/hints`, `/zooid/hints/rows`, `/zooid/hints/run`, `/zooid/hints/unmatched`, `/zooid/hints/failed`, `/zooid/hints/failed/retry`, `/zooid/hints/outbound/{id}`, `/zooid/hints/inbound/{id}`, `/zooid/config/image` |
+| **Content** | `zooid_content.html` and `zooid_sync_content.js` | `/zooid/sync/content/items`, `/zooid/sync/content/status`, `/zooid/sync/content/pendingsize`, `/zooid/sync/content/items/retry`, `/zooid/sync/content/items/ignore`, `/zooid/sync/content/items/queue`, `/zooid/sync/content/items/promote`, `/zooid/sync/content/items/marksynced`, `/zooid/sync/content/items/delete`, `/zooid/hints/version`, `/zooid/config/tasks/{taskkey}/run`, `/zooid/config/image` |
+| **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `/zooid/sync/metadata/items`, `/zooid/sync/metadata/items/{id}`, `/zooid/sync/metadata/items/queue`, `/zooid/sync/metadata/items/ignore`, `/zooid/sync/metadata/status`, `/zooid/hints/version`, `/zooid/config/tasks/{taskkey}/run`, `/zooid/config/image` |
+| **People** | `zooid_people.html` and `zooid_sync_people.js` | `/zooid/sync/people/items`, `/zooid/sync/people/items/{id}`, `/zooid/sync/people/items/queue`, `/zooid/sync/people/items/ignore`, `/zooid/sync/people/status`, `/zooid/hints/version`, `/zooid/config/tasks/{taskkey}/run`, `/zooid/config/image` |
+| **History** | `zooid_history.html` | `/zooid/sync/history/items`, `/zooid/sync/history/status`, `/zooid/config/tasks/{taskkey}/run` |
+| **Connections** | `zooid_connections.html` | `/zooid/sync/history/users/{serverid}`, `/zooid/connections`, `/zooid/connections/rows`, `/zooid/connections/codes`, `/zooid/connections/codes/{codeid}`, `/zooid/connections/join`, `/zooid/connections/outgoing/{serverid}`, `/zooid/connections/outgoing/{serverid}/retry`, `/zooid/connections/pending/{kind}/{serverid}/accept`, `/zooid/connections/pending/{kind}/{serverid}/reject`, `/zooid/connections/pending/{kind}/{serverid}/ignore`, `/zooid/connections/introduce`, `/zooid/connections/{serverid}/disconnect`, `/zooid/connections/{serverid}/block`, `/zooid/config/sourcelibraries` |
+| **Storage** | `zooid_storage.html` | `/zooid/sync/content/libraries`, `/zooid/sync/content/items`, `/zooid/config/sourcelibraries/items`, `/zooid/sync/content/items/unkeep`, `/zooid/cache/links`, `/zooid/cache/links/remove`, `/zooid/cache/pool`, `/zooid/cache/pool/titles`, `/zooid/config/image` |
+| **Statistics** | `zooid_statistics.html` | `/zooid/statistics`, `/zooid/cache/pool/space` |
+| **Settings** | `zooid_settings.html` | `/zooid/connections`, `/zooid/cache/links`, `/zooid/cache/links/clear` |
+| **Troubleshooting** | `zooid_troubleshooting.html` | `/zooid/config/tables`, `/zooid/config/tables/{table}/reset`, `/zooid/connections/identity/renew` |
 
-The **Connections** and **Settings** pages also read Jellyfin's own `Users`, and the **Connections** page reads `Library/VirtualFolders`. Every page reads its strings from `/zooid/translations`.
+The **Connections** and **Settings** pages also read Jellyfin's own `Users`, and the **Connections** page reads `Library/VirtualFolders`. Every page reads its strings from `/zooid/config/translations`.
 
 ## Testing
 

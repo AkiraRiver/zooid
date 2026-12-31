@@ -29,7 +29,7 @@ public partial class ConfigurationController
     /// <param name="metadataService">Reads the live local values and measures the source's images.</param>
     /// <param name="cancellationToken">Cancels the calls to the source.</param>
     /// <returns>The row, or 404 when there is none.</returns>
-    [HttpGet("MetadataItems/{id}")]
+    [HttpGet("Sync/Metadata/Items/{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MetadataSyncItemDto>> GetMetadataSyncItem(
@@ -87,7 +87,7 @@ public partial class ConfigurationController
     /// <param name="skip">How many rows to pass over before the page starts.</param>
     /// <param name="take">The most rows the page holds, clamped to 200.</param>
     /// <returns>A page of rows with the total count, without the large JSON blobs.</returns>
-    [HttpGet("MetadataItems")]
+    [HttpGet("Sync/Metadata/Items")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<MetadataSyncItemDto>> GetMetadataSyncItems(
         [FromServices] MetadataSyncTableManager manager,
@@ -129,7 +129,7 @@ public partial class ConfigurationController
     /// </summary>
     /// <param name="manager">Reads and writes the Metadata sync table.</param>
     /// <returns>The counts.</returns>
-    [HttpGet("MetadataStatus")]
+    [HttpGet("Sync/Metadata/Status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<MetadataSyncStatusResponse> GetMetadataSyncStatus([FromServices] MetadataSyncTableManager manager)
     {
@@ -154,7 +154,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Metadata sync table.</param>
     /// <param name="request">The IDs of the selected rows.</param>
     /// <returns>How many rows changed and which did not, or 400 when none was selected.</returns>
-    [HttpPost("MetadataItems/Queue")]
+    [HttpPost("Sync/Metadata/Items/Queue")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult QueueMetadataSyncItems(
@@ -191,7 +191,7 @@ public partial class ConfigurationController
     /// <param name="manager">Reads and writes the Metadata sync table.</param>
     /// <param name="request">The IDs of the selected rows.</param>
     /// <returns>How many rows changed and which did not, or 400 when none was selected.</returns>
-    [HttpPost("MetadataItems/Ignore")]
+    [HttpPost("Sync/Metadata/Items/Ignore")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult IgnoreMetadataSyncItems(

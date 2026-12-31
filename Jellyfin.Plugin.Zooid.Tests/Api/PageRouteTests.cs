@@ -17,9 +17,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// </summary>
 public class PageRouteTests
 {
-    // apiRequest('X'...), endpoint: 'X', listEndpoint: 'X', and the other spec endpoints. The quote after the path tells a whole path from a joined one.
+    // apiRequest('X'...), postSelection('X'...), route: 'X', endpoint: 'X', listEndpoint: 'X', and the other spec endpoints. The quote after the path tells a whole path from a joined one.
     private static readonly Regex Call = new(
-        @"(?:apiRequest\(\s*|[A-Za-z]*[eE]ndpoint\s*:\s*)'([A-Za-z0-9/_?=.-]+)'(\s*\+)?(?:[^,)]*,\s*'(GET|POST|PUT|DELETE)')?",
+        @"(?:apiRequest\(\s*|postSelection\(\s*|\broute\s*:\s*|[A-Za-z]*[eE]ndpoint\s*:\s*)'([A-Za-z0-9/_?=.-]+)'(\s*\+)?(?:[^,)]*,\s*'(GET|POST|PUT|DELETE)')?",
         RegexOptions.Compiled);
 
     /// <summary>
@@ -75,12 +75,12 @@ public class PageRouteTests
         var routes = new List<(string Template, IReadOnlyCollection<string> Verbs)>();
         foreach (var controller in typeof(ConfigurationController).Assembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract))
         {
-            var prefix = controller.GetCustomAttribute<RouteAttribute>()?.Template ?? string.Empty;
+            var prefixes = controller.GetCustomAttributes<RouteAttribute>().Select(r => r.Template).DefaultIfEmpty(string.Empty).ToList();
             foreach (var method in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 foreach (var verb in method.GetCustomAttributes<HttpMethodAttribute>())
                 {
-                    routes.Add((string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template, verb.HttpMethods.ToList()));
+                    routes.AddRange(prefixes.Select(prefix => (string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template, (IReadOnlyCollection<string>)verb.HttpMethods.ToList())));
                 }
             }
         }

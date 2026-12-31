@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
@@ -9,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Siphonophore.Stolon;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Trickplay;
 using MediaBrowser.Model.Dto;
@@ -112,6 +114,12 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             return;
         }
 
+        if (await PlaySongFileAsync(context).ConfigureAwait(false) is { } song)
+        {
+            context.Result = song;
+            return;
+        }
+
         // Any other read of a link's own file hands out its .strm, and so its secret.
         if (DownloadsALink(context))
         {
@@ -119,21 +127,35 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             return;
         }
 
-
         var links = FindLinks(context, out var controller, out var versions);
+        if (links.Count == 0 && StreamsAnUnknownLink(context))
+        {
+            context.Result = Refused(ReasonText.Of(TranslationKeys.LinkPressPlayAgain));
+            return;
+        }
+
         if (links.Count > 0)
         {
+            // Jellyfin would read the .strm itself for a song, so each request names the source that holds its address.
+            if (links[0].Link.IsSong)
+            {
+                context.ActionArguments["mediaSourceId"] = LinkSongSource.IdFor(links[0].VersionId);
+            }
+
             var userId = Guid.TryParse(context.HttpContext.User.FindFirst(UserIdClaim)?.Value, out var id) && id != Guid.Empty ? id : (Guid?)null;
 
-            // Jellyfin serves a non-video .strm as a plain file, secret included.
-            if (string.Equals(controller, "Library", StringComparison.Ordinal)
-                || (controller is "Audio" or "UniversalAudio" && _libraryManager.GetItemById(LinkItemId(context)) is not Video))
+            // Jellyfin serves the .strm of anything but a video as a plain file, secret included, and only a song has a source of its own.
+            if (string.Equals(controller, "Library", StringComparison.Ordinal) || !Streams(_libraryManager.GetItemById(LinkItemId(context)), links[0].Link))
             {
                 context.Result = new ObjectResult(ServerWording.Get(TranslationKeys.LinkNoDownloadHere)) { StatusCode = StatusCodes.Status403Forbidden };
                 return;
             }
 
-            if (PlayControllers.Contains(controller, StringComparer.Ordinal))
+            // Music players stream a song without asking for playback first, so that request asks the source itself.
+            var unasked = string.Equals(controller, "Audio", StringComparison.Ordinal) && links[0].Link.IsSong
+                && userId is { } listener && !_grants.Refresh(links[0].Link.LinkId, listener);
+
+            if (unasked || PlayControllers.Contains(controller, StringComparer.Ordinal))
             {
                 if (userId is null)
                 {
@@ -142,18 +164,14 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 }
 
                 // Each version is checked here first, since Jellyfin has not yet checked the user.
-                var choices = await Task.WhenAll(links.Select(l => !MaySeeHere(l.VersionId, userId.Value)
-                    ? Task.FromResult(new LinkChoice(null, ReasonText.Of(TranslationKeys.LinkMayNotPlay)))
-                    : MayPlayFromCache(l.VersionId, userId.Value, l.Link)
-                        ? Task.FromResult(new LinkChoice(LinkFallback.PrimaryOf(l.Link), null))
-                        : _access.ChooseAsync(l.Link, userId.Value, null, context.HttpContext.RequestAborted))).ConfigureAwait(false);
+                var choices = await Task.WhenAll(links.Select(l => ChooseAsync(l.VersionId, l.Link, userId.Value, context.HttpContext.RequestAborted))).ConfigureAwait(false);
                 var refused = new HashSet<Guid>();
                 var granted = new List<string>();
                 for (var i = 0; i < links.Count; i++)
                 {
                     if (choices[i].Route is { } route)
                     {
-                        _grants.Grant(links[i].Link.LinkId, userId.Value, route);
+                        _grants.Grant(links[i].Link.LinkId, userId.Value, route, links[i].Link.IsSong);
                         granted.Add(links[i].Link.LinkId);
                     }
                     else
@@ -185,6 +203,12 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 {
                     context.ActionArguments["enableRedirection"] = false;
                 }
+
+                if (unasked && StreamsHere(context, controller))
+                {
+                    context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(userId.Value, false, choices[0].Route));
+                    return;
+                }
             }
             else if (userId is null && SessionUser(context, links[0].Link) is { } sessionUser)
             {
@@ -197,9 +221,9 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 }
 
                 _grants.Refresh(links[0].Link.LinkId, sessionUser);
-                if (_streamer is not null && _configManager?.Configuration.StreamLinksDirectly != false && IsDirectPlay(context, controller))
+                if (StreamsHere(context, controller))
                 {
-                    context.Result = new LinkStreamResult(_streamer, links[0].Link, new LinkGrant(sessionUser, false, _grants.RouteFor(links[0].Link.LinkId, sessionUser)));
+                    context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(sessionUser, false, _grants.RouteFor(links[0].Link.LinkId, sessionUser)));
                     return;
                 }
             }
@@ -218,10 +242,10 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 context.Result = Refused(ReasonText.Of(TranslationKeys.LinkPressPlayAgain));
                 return;
             }
-            else if (_streamer is not null && _configManager?.Configuration.StreamLinksDirectly != false && IsDirectPlay(context, controller))
+            else if (StreamsHere(context, controller))
             {
                 // Streaming here names the user, which the link's own address cannot.
-                context.Result = new LinkStreamResult(_streamer, links[0].Link, new LinkGrant(streaming, false, _grants.RouteFor(links[0].Link.LinkId, streaming)));
+                context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(streaming, false, _grants.RouteFor(links[0].Link.LinkId, streaming)));
                 return;
             }
 
@@ -290,6 +314,21 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     && held is HashSet<Guid> refused)
                 {
                     playback.MediaSources = playback.MediaSources.Where(s => !Guid.TryParse(s?.Id, out var version) || !refused.Contains(version)).ToArray();
+                }
+
+                // A song plays only from the source that holds its address, which the player knows by the item's own ID.
+                if (value is PlaybackInfoResponse { MediaSources: { } offered } heard && RouteItemId(context) is { } heardId
+                    && offered.FirstOrDefault(s => string.Equals(s?.Id, LinkSongSource.IdFor(heardId), StringComparison.Ordinal)) is { } songSource)
+                {
+                    songSource.Id = heardId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+                    heard.MediaSources = new[] { songSource };
+                }
+
+                // A song's own source is its .strm, whose size says nothing about the song.
+                foreach (var source in Items(value).SelectMany(i => i?.MediaSources ?? Array.Empty<MediaSourceInfo>())
+                    .Where(s => s?.Path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) == true))
+                {
+                    source.Size = LinkedSize(source) ?? source.Size;
                 }
 
                 var linked = Items(value).Where(i => i?.MediaSources?.Any(s => LinkFiles.PointsAtLinkRoute(s?.Path)) == true).ToList();
@@ -474,9 +513,72 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         return false;
     }
 
-    /// <summary>Whether a request is a player's direct play, the video stream route asked for the file as it is.</summary>
+    /// <summary>Whether a link's item can be streamed, which a video and a song can. The .strm of any other audio is never followed.</summary>
+    private static bool Streams(BaseItem? item, LinkEntry link)
+        => item is Video || (link.IsSong && item is Audio and not AudioBook);
+
+    /// <summary>
+    /// Whether a request streams an audio item whose .strm holds a link's address but has no row, as when its row was
+    /// removed or could not be read. Jellyfin would send that .strm as it is.
+    /// </summary>
+    private bool StreamsAnUnknownLink(ActionExecutingContext context)
+        => context.ActionDescriptor is ControllerActionDescriptor { ControllerName: "Audio" or "UniversalAudio" or "Videos" or "DynamicHls" } descriptor
+            && Watched(descriptor)
+            && new[] { RouteItemId(context), NamedVersion(context) }
+                .Any(id => id is { } itemId && _libraryManager.GetItemById(itemId) is Audio { Path: { } path } && HoldsALink(path));
+
+    /// <summary>
+    /// Picks where a user's play of one version streams from. This server's own rules come first, then the link cache, then the source.
+    /// </summary>
+    private Task<LinkChoice> ChooseAsync(Guid versionId, LinkEntry link, Guid userId, CancellationToken cancellationToken)
+        => !MaySeeHere(versionId, userId)
+            ? Task.FromResult(new LinkChoice(null, ReasonText.Of(TranslationKeys.LinkMayNotPlay)))
+            : MayPlayFromCache(versionId, userId, link)
+                ? Task.FromResult(new LinkChoice(LinkFallback.PrimaryOf(link), null))
+                : _access.ChooseAsync(link, userId, null, cancellationToken);
+
+    /// <summary>
+    /// Answers Jellyfin's file route for a linked song with the song itself, since music players play from that route.
+    /// Null when the request is for anything else, or names no user.
+    /// </summary>
+    private async Task<IActionResult?> PlaySongFileAsync(ActionExecutingContext context)
+    {
+        if (_streamer is null
+            || context.ActionDescriptor is not ControllerActionDescriptor { ControllerName: "Library", ActionName: "GetFile" }
+            || RouteItemId(context) is not { } itemId
+            || !Guid.TryParse(context.HttpContext.User.FindFirst(UserIdClaim)?.Value, out var userId) || userId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var links = FindLinks(context, out _, out _);
+        if (links.FirstOrDefault(l => l.VersionId == itemId) is not { Link: { IsSong: true } link } || !Streams(_libraryManager.GetItemById(itemId), link))
+        {
+            return null;
+        }
+
+        if (!_grants.Refresh(link.LinkId, userId))
+        {
+            var choice = await ChooseAsync(itemId, link, userId, context.HttpContext.RequestAborted).ConfigureAwait(false);
+            if (choice.Route is not { } route)
+            {
+                _logger.LogDebug("Refused to play the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(link.LinkPath), FormatUtilities.SanitizeForLog(ReasonText.English(choice.Refusal), 300));
+                return Refused(choice.Refusal ?? ReasonText.Of(TranslationKeys.LinkNoneAllowed));
+            }
+
+            _grants.Grant(link.LinkId, userId, route, song: true);
+        }
+
+        return new LinkStreamResult(_streamer, link, new LinkGrant(userId, false, _grants.RouteFor(link.LinkId, userId)));
+    }
+
+    /// <summary>Whether this server streams a request itself, being a direct play while <c>StreamLinksDirectly</c> is on.</summary>
+    private bool StreamsHere(FilterContext context, string? controller)
+        => _streamer is not null && _configManager?.Configuration.StreamLinksDirectly != false && IsDirectPlay(context, controller);
+
+    /// <summary>Whether a request is a player's direct play, a stream route asked for the file as it is.</summary>
     private static bool IsDirectPlay(FilterContext context, string? controller)
-        => string.Equals(controller, "Videos", StringComparison.Ordinal)
+        => controller is "Videos" or "Audio"
             && bool.TryParse(context.HttpContext.Request.Query["static"].ToString(), out var asIs)
             && asIs;
 
@@ -498,27 +600,32 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
         foreach (var id in new[] { RouteItemId(context), NamedVersion(context) })
         {
-            if (id is not { } itemId || _libraryManager.GetItemById(itemId)?.Path is not { } path
-                || !path.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase))
+            if (id is { } itemId && _libraryManager.GetItemById(itemId)?.Path is { } path && HoldsALink(path))
             {
-                continue;
-            }
-
-            try
-            {
-                if (_links.Find(path) is not null || LinkFiles.PointsAtLinkRoute(LinkFiles.ReadUrl(path)))
-                {
-                    return true;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _logger.LogDebug(ex, "Could not read {Path} to tell whether it is a link, so its download is refused", FormatUtilities.SanitizeForLog(path));
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>Whether a path is a .strm that holds a link's address, or one that cannot be read to tell.</summary>
+    private bool HoldsALink(string path)
+    {
+        if (!path.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            return _links.Find(path) is not null || LinkFiles.PointsAtLinkRoute(LinkFiles.ReadUrl(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Could not read {Path} to tell whether it is a link, so it is refused", FormatUtilities.SanitizeForLog(path));
+            return true;
+        }
     }
 
     /// <summary>
@@ -555,7 +662,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         if (_cache?.Holds(link.LinkId) == true)
         {
             var own = LinkFallback.PrimaryOf(link);
-            _grants.Grant(link.LinkId, userId, own);
+            _grants.Grant(link.LinkId, userId, own, link.IsSong);
             return new LinkStreamResult(_streamer, link, new LinkGrant(userId, false, own, Download: true), Path.GetFileName(link.CopiedPath));
         }
 
@@ -567,7 +674,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         }
 
         // The grant counts the download against this server's own stream limits, as a play is.
-        _grants.Grant(link.LinkId, userId, route);
+        _grants.Grant(link.LinkId, userId, route, link.IsSong);
         return new LinkStreamResult(_streamer, link, new LinkGrant(userId, false, route, Download: true), Path.GetFileName(link.CopiedPath));
     }
 

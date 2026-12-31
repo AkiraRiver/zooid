@@ -84,7 +84,7 @@ public sealed class ManagedControllerTests : IDisposable
         var saved = await Controller().SaveConnection(ControllerTestHarness.PeerId, "abc", new ManagedConnectionEdit(), CancellationToken.None);
 
         Assert.Equal(204, Status(saved));
-        Assert.Contains("/Zooid/Manage/Connections/abc", _harness.PeerPaths);
+        Assert.Contains("/Zooid/Peer/Manage/Connections/abc", _harness.PeerPaths);
     }
 
     /// <summary>

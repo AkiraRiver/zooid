@@ -29,7 +29,7 @@ public sealed class SourceServerClientManageTests
     public async Task GetManagedAsync_TellsTheAnswersApart(int status, bool notManager, string outcome)
     {
         var body = notManager ? System.Text.Json.JsonSerializer.Serialize(Jellyfin.Plugin.Zooid.Utilities.ReasonText.Of("ManageNotManager")) : "{\"Name\":\"Depot\",\"Cache\":{\"LinkCacheSizing\":\"Fixed\"}}";
-        var server = new ClientStubServer().OnJson("/Zooid/Manage", body, (HttpStatusCode)status);
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Manage", body, (HttpStatusCode)status);
         using var client = server.Client();
 
         var failure = await Record.ExceptionAsync(async () =>
@@ -55,10 +55,10 @@ public sealed class SourceServerClientManageTests
     public async Task Saves_GoToTheirRoutes_AndRefusalsThrow()
     {
         var server = new ClientStubServer()
-            .OnStatus("/Zooid/Manage/Cache", HttpStatusCode.NoContent)
-            .OnStatus("/Zooid/Manage/Connections/abc", HttpStatusCode.NotFound, "No such connection is here.")
-            .OnStatus("/Zooid/Manage/Notice", HttpStatusCode.NoContent)
-            .OnJson("/Zooid/Manage/Connections/abc/Libraries", "[{\"Id\":\"1\",\"Name\":\"Movies\",\"Locations\":[\"/m\"]}]");
+            .OnStatus("/Zooid/Peer/Manage/Cache", HttpStatusCode.NoContent)
+            .OnStatus("/Zooid/Peer/Manage/Connections/abc", HttpStatusCode.NotFound, "No such connection is here.")
+            .OnStatus("/Zooid/Peer/Manage/Notice", HttpStatusCode.NoContent)
+            .OnJson("/Zooid/Peer/Manage/Connections/abc/Libraries", "[{\"Id\":\"1\",\"Name\":\"Movies\",\"Locations\":[\"/m\"]}]");
         using var client = server.Client();
 
         await client.SaveManagedCacheAsync(new ManagedCacheSettings { PoolSharePercent = 30 });
@@ -66,10 +66,10 @@ public sealed class SourceServerClientManageTests
         await client.SendManageNoticeAsync(true);
         var libraries = await client.GetManagedLibrariesAsync("abc");
 
-        Assert.Contains("\"PoolSharePercent\":30", server.To("/Zooid/Manage/Cache")[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"PoolSharePercent\":30", server.To("/Zooid/Peer/Manage/Cache")[0].Body, StringComparison.Ordinal);
         Assert.IsAssignableFrom<HttpRequestException>(refused);
-        Assert.Contains("\"Name\":\"Hub\"", server.To("/Zooid/Manage/Connections/abc")[0].Body, StringComparison.Ordinal);
-        Assert.Contains("\"Manages\":true", server.To("/Zooid/Manage/Notice")[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"Name\":\"Hub\"", server.To("/Zooid/Peer/Manage/Connections/abc")[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"Manages\":true", server.To("/Zooid/Peer/Manage/Notice")[0].Body, StringComparison.Ordinal);
         Assert.Equal("Movies", Assert.Single(libraries).Name);
     }
 }

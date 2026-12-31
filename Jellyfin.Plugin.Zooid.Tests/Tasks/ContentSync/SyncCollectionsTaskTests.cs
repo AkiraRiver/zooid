@@ -105,7 +105,7 @@ public sealed class SyncCollectionsTaskTests
     /// </summary>
     private void ServeCollection(string serverKey, bool collectionExists = true, string name = "Favorites")
     {
-        _factory.HandlerFor(serverKey).On("/Zooid/Catalog/Items", request =>
+        _factory.HandlerFor(serverKey).On("/Zooid/Peer/Catalog/Items", request =>
         {
             var query = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? string.Empty;
             if (query.Contains("\"ParentId\":\"", StringComparison.OrdinalIgnoreCase))
@@ -243,7 +243,7 @@ public sealed class SyncCollectionsTaskTests
 
         Assert.Empty(_created);
         Assert.Empty(_added);
-        Assert.Equal(0, _factory.HandlerFor("a").CountOf("/Zooid/Catalog/Items"));
+        Assert.Equal(0, _factory.HandlerFor("a").CountOf("/Zooid/Peer/Catalog/Items"));
         Assert.Equal(new[] { 100.0, 100.0 }, progress.Values);
     }
 

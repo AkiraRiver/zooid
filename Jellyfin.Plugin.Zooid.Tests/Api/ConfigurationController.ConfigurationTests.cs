@@ -36,8 +36,8 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
             _queries.Add(request.RequestUri!.PathAndQuery);
             return request.RequestUri.AbsolutePath switch
             {
-                "/Zooid/Catalog/Libraries" => ControllerTestHarness.Json("[{\"Name\":\"Movies\",\"ItemId\":\"lib-1\",\"Locations\":[\"/media/movies\"]},{\"Name\":null,\"ItemId\":null,\"Locations\":null}]"),
-                "/Zooid/Catalog/Items" => ControllerTestHarness.Json("{\"Items\":[{\"Id\":\"" + ItemId + "\",\"Name\":\"Film\",\"ProductionYear\":2020,\"Overview\":\"About\",\"Path\":\"/media/movies/Film\",\"Type\":\"Movie\"}],\"TotalRecordCount\":7,\"StartIndex\":0}"),
+                "/Zooid/Peer/Catalog/Libraries" => ControllerTestHarness.Json("[{\"Name\":\"Movies\",\"ItemId\":\"lib-1\",\"Locations\":[\"/media/movies\"]},{\"Name\":null,\"ItemId\":null,\"Locations\":null}]"),
+                "/Zooid/Peer/Catalog/Items" => ControllerTestHarness.Json("{\"Items\":[{\"Id\":\"" + ItemId + "\",\"Name\":\"Film\",\"ProductionYear\":2020,\"Overview\":\"About\",\"Path\":\"/media/movies/Film\",\"Type\":\"Movie\"}],\"TotalRecordCount\":7,\"StartIndex\":0}"),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };
         };
@@ -86,7 +86,7 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
         Assert.Equal(new[] { "/media/movies" }, libraries[0].Locations);
         Assert.Equal((string.Empty, string.Empty), (libraries[1].Id, libraries[1].Name));
         Assert.Empty(libraries[1].Locations);
-        Assert.Equal(new[] { "/Zooid/Catalog/Libraries" }, _harness.PeerPaths);
+        Assert.Equal(new[] { "/Zooid/Peer/Catalog/Libraries" }, _harness.PeerPaths);
     }
 
     /// <summary>
@@ -197,7 +197,7 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
 
         await _harness.Configuration().GetSourceLibraryItems(ItemId, startIndex: startIndex, limit: limit, skip: skip, take: take);
 
-        Assert.Equal("/Zooid/Catalog/Items", Assert.Single(_queries));
+        Assert.Equal("/Zooid/Peer/Catalog/Items", Assert.Single(_queries));
         var body = Assert.Single(_harness.PeerHandler.Bodies);
         Assert.Contains(expectedStart, body, StringComparison.Ordinal);
         Assert.Contains(expectedLimit, body, StringComparison.Ordinal);
@@ -261,8 +261,8 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
     /// False: any signed in user could probe a connected server through these routes.
     /// </summary>
     [Theory]
-    [InlineData(nameof(ConfigurationController.GetSourceLibraries), "POST", "GetSourceLibraries")]
-    [InlineData(nameof(ConfigurationController.GetSourceLibraryItems), "GET", "SourceLibraryItems")]
+    [InlineData(nameof(ConfigurationController.GetSourceLibraries), "POST", "Config/SourceLibraries")]
+    [InlineData(nameof(ConfigurationController.GetSourceLibraryItems), "GET", "Config/SourceLibraries/Items")]
     public void Route_RequiresElevation(string action, string verb, string template)
     {
         ControllerRouteAssert.Elevated(typeof(ConfigurationController), action, verb, template);

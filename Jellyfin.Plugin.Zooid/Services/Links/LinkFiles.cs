@@ -20,15 +20,19 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 public sealed class LinkFiles
 {
     /// <summary>
-    /// The route the URL in every link points at. Plugins that rewrite Jellyfin's pages hold an answer in memory until it is whole,
-    /// and leave out any path with a Videos segment, so the segment keeps a link streaming beside them.
+    /// The route the URL in every video link points at. The Videos segment matters: plugins that hold whole
+    /// answers in memory leave paths with it alone, as they do for Jellyfin's own streams.
     /// </summary>
-    public const string Route = "Zooid/Videos";
+    public const string VideoRoute = "Zooid/Videos";
 
-    /// <summary>
-    /// The other route a link may point at. It plays the same, and <b>Sync content</b> writes such a link again with <see cref="Route"/>.
-    /// </summary>
-    public const string OtherRoute = "Zooid/Link";
+    /// <summary>The route the URL in every song link points at, whose Audio segment matters as the one in <see cref="VideoRoute"/> does.</summary>
+    public const string AudioRoute = "Zooid/Audio";
+
+    /// <summary>The route a video link holds until a content scan updates it. It sends its caller on to <see cref="VideoRoute"/>.</summary>
+    public const string OldRoute = "Zooid/Link";
+
+    /// <summary>The routes a .strm this plugin wrote may name.</summary>
+    private static readonly string[] Routes = { VideoRoute, AudioRoute, OldRoute };
 
     private const string KeyFile = "zooid-link.key";
 
@@ -52,9 +56,10 @@ public sealed class LinkFiles
 
     /// <summary>The URL a link with <paramref name="linkId"/> holds.</summary>
     /// <param name="linkId">The id the URL names and the secret is derived from.</param>
+    /// <param name="song">Whether the link stands in for a song, not a video.</param>
     /// <returns>The loopback URL, with the link's secret.</returns>
-    public string UrlFor(string linkId)
-        => $"{_host.GetLocalApiUrl("127.0.0.1", "http", _host.HttpPort)}/{Route}/{linkId}?k={Secret(linkId)}";
+    public string UrlFor(string linkId, bool song = false)
+        => $"{_host.GetLocalApiUrl("127.0.0.1", "http", _host.HttpPort)}/{(song ? AudioRoute : VideoRoute)}/{linkId}?k={Secret(linkId)}";
 
     /// <summary>Whether <paramref name="presented"/> is the secret for <paramref name="linkId"/>.</summary>
     /// <param name="linkId">The link's id.</param>
@@ -73,12 +78,13 @@ public sealed class LinkFiles
     /// <summary>Whether the file at <paramref name="path"/> already holds the current URL for <paramref name="linkId"/>.</summary>
     /// <param name="path">The .strm's path.</param>
     /// <param name="linkId">The link's id.</param>
+    /// <param name="song">Whether the link stands in for a song, not a video.</param>
     /// <returns><c>true</c> when the file holds the current URL.</returns>
-    public bool IsCurrent(string path, string linkId)
+    public bool IsCurrent(string path, string linkId, bool song = false)
     {
         try
         {
-            return File.Exists(path) && string.Equals(ReadUrl(path), UrlFor(linkId), StringComparison.Ordinal);
+            return File.Exists(path) && string.Equals(ReadUrl(path), UrlFor(linkId, song), StringComparison.Ordinal);
         }
         catch (IOException)
         {
@@ -97,7 +103,8 @@ public sealed class LinkFiles
     /// <param name="path">Where the .strm goes.</param>
     /// <param name="linkId">The link's id.</param>
     /// <param name="replace"><c>true</c> to replace a file already at the path, which the caller has checked is its own link.</param>
-    public void Write(string path, string linkId, bool replace)
+    /// <param name="song">Whether the link stands in for a song, not a video.</param>
+    public void Write(string path, string linkId, bool replace, bool song = false)
     {
         if (File.Exists(path) && !replace)
         {
@@ -110,7 +117,7 @@ public sealed class LinkFiles
             Directory.CreateDirectory(folder);
         }
 
-        AtomicFile.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(UrlFor(linkId) + "\n"));
+        AtomicFile.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(UrlFor(linkId, song) + "\n"));
     }
 
     /// <summary>The first URL line in a .strm, the same line Jellyfin reads.</summary>
@@ -121,13 +128,12 @@ public sealed class LinkFiles
             .Select(line => line.Replace("\t", string.Empty, StringComparison.Ordinal).Trim())
             .FirstOrDefault(line => line.Length > 0 && !line.StartsWith('#'));
 
-    /// <summary>Whether a .strm's URL points at this plugin's link route, whatever id and secret it holds.</summary>
+    /// <summary>Whether a .strm's URL points at one of this plugin's link routes, whatever id and secret it holds.</summary>
     /// <param name="url">The URL, or null.</param>
-    /// <returns><c>true</c> when it points at the route.</returns>
+    /// <returns><c>true</c> when it points at one of the routes.</returns>
     public static bool PointsAtLinkRoute(string? url)
         => url is not null
-            && (url.Contains("/" + Route + "/", StringComparison.OrdinalIgnoreCase)
-                || url.Contains("/" + OtherRoute + "/", StringComparison.OrdinalIgnoreCase));
+            && Routes.Any(route => url.Contains("/" + route + "/", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Whether the file at <paramref name="path"/> is a .strm this plugin wrote, whatever id and secret

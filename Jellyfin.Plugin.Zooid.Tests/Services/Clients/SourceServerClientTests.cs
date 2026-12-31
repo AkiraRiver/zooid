@@ -158,7 +158,7 @@ public sealed class SourceServerClientTests
     [Fact]
     public async Task GetLibrariesAsync_CatalogAnswers_ReturnsTheLibraries()
     {
-        var server = new ClientStubServer().OnJson("/Zooid/Catalog/Libraries", "[{\"Name\":\"Movies\",\"ItemId\":\"lib-1\",\"Locations\":[\"/media/movies\"]}]");
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Catalog/Libraries", "[{\"Name\":\"Movies\",\"ItemId\":\"lib-1\",\"Locations\":[\"/media/movies\"]}]");
         using var client = server.Client();
 
         var libraries = await client.GetLibrariesAsync();
@@ -179,7 +179,7 @@ public sealed class SourceServerClientTests
     [InlineData(HttpStatusCode.NotFound)]
     public async Task GetLibrariesAsync_CatalogRefuses_ReturnsNone(HttpStatusCode status)
     {
-        using var client = new ClientStubServer().OnStatus("/Zooid/Catalog/Libraries", status).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Catalog/Libraries", status).Client();
 
         Assert.Empty(await client.GetLibrariesAsync());
     }

@@ -73,12 +73,12 @@ public sealed class PeerMetadataProviderTests
     [Fact]
     public async Task GetImageResponse_OwnAndForeignAddress_FetchesOrRefuses()
     {
-        _harness.AddSource("a").OnStatus("/Zooid/Metadata/Images/1/Primary", HttpStatusCode.OK, "img");
+        _harness.AddSource("a").OnStatus("/Zooid/Peer/Items/1/Images/Primary", HttpStatusCode.OK, "img");
         var provider = new PeerSeriesProvider(_harness.Source);
 
-        using var response = await provider.GetImageResponse("https://a.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None);
+        using var response = await provider.GetImageResponse("https://a.example/Zooid/Peer/Items/1/Images/Primary", CancellationToken.None);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        await Assert.ThrowsAnyAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Zooid/Peer/Items/1/Images/Primary", CancellationToken.None));
     }
 }

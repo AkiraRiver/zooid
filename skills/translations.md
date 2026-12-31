@@ -8,7 +8,7 @@ How this plugin shows its text in the viewer's language. Stolon builds the strin
 | :--- | :--- |
 | Jellyfin's own | `<JellyfinString Include="Key" />` items in `Jellyfin.Plugin.Zooid/Jellyfin.Plugin.Zooid.csproj` |
 | This plugin's own | `Jellyfin.Plugin.Zooid/Localization/en-us.json`, one file per language |
-| The endpoint pages load them from | `GET /Zooid/Translations`, which answers with `StolonTranslations.Serve` and allows anonymous callers |
+| The endpoint pages load them from | `GET /Zooid/Config/Translations`, which answers with `StolonTranslations.Serve` and allows anonymous callers |
 | The check that every key a page uses exists | `Jellyfin.Plugin.Zooid.Tests/Localization/TranslationKeyTests.cs` |
 
 ## Rules

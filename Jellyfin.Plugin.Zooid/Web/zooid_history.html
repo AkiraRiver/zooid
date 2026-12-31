@@ -1,0 +1,76 @@
+<!-- zooid_history.html -->
+<!-- The History tool: what matched users watched, the matches, and what is wrong with each. -->
+
+<div id="ZooidHistoryPage" data-role="page" class="page type-interior pluginConfigurationPage"
+     data-require="emby-input,emby-button,emby-select,emby-checkbox"
+     data-controller="__plugin/zooid_history.js">
+    <div data-role="content">
+        <div class="content-primary">
+            <div class="verticalSection verticalSection-extrabottompadding">
+                <div class="fieldDescription" data-str="DescSyncHistory">What matched users watched and where they stopped, kept in step with each connection.</div>
+                <div id="historyStatus" class="stolon-status-text zooid-sync-status" role="status"></div>
+
+                <!-- Status summary cards -->
+                <div>
+                    <div class="stolon-cards">
+                        <div class="stolon-card stolon-green">
+                            <span class="stolon-card-count" id="historySyncedCount">0</span>
+                            <span class="stolon-card-label" data-str="StatusSynced">Synced</span>
+                        </div>
+                        <div class="stolon-card stolon-blue">
+                            <span class="stolon-card-count" id="historyWatchedCount">0</span>
+                            <span class="stolon-card-label" data-str="Watched">Watched</span>
+                        </div>
+                        <div class="stolon-card stolon-orange">
+                            <span class="stolon-card-count" id="historyInProgressCount">0</span>
+                            <span class="stolon-card-label" data-str="LabelInProgress">In progress</span>
+                        </div>
+                        <div class="stolon-card stolon-red">
+                            <span class="stolon-card-count" id="historyErroredCount">0</span>
+                            <span class="stolon-card-label" data-str="StatusErrored">Errored</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Health dashboard -->
+                <div class="zooid-health-dashboard">
+                    <div class="zooid-health-row">
+                        <div class="zooid-health-card">
+                            <span class="zooid-health-label" data-str="LabelLastSync">Last sync</span>
+                            <span class="zooid-health-value" id="historyLastSync" data-str="Never">Never</span>
+                        </div>
+                        <div class="zooid-health-card">
+                            <span class="zooid-health-label" data-str="HeaderMatchedUsers">Matched users</span>
+                            <span class="zooid-health-value" id="historyMatchCount">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- What is wrong with a match -->
+                <div id="historyProblems" class="stolon-stack"></div>
+
+                <!-- Action buttons -->
+                <div class="stolon-button-row">
+                    <button is="emby-button" type="button" id="btnRefreshHistory" class="raised stolon-button stolon-secondary stolon-fill">
+                        <span data-str="Refresh">Refresh</span>
+                    </button>
+                    <button is="emby-button" type="button" id="btnSyncHistory" class="raised stolon-button stolon-primary stolon-fill">
+                        <span data-str="TabSync">Sync</span>
+                    </button>
+                </div>
+
+                <div class="stolon-divider stolon-divider-plain"></div>
+
+                <!-- Table -->
+                <div id="historyTable">
+                    <!-- The table builds its own markup here. -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="configurationpage?name=zooid_stolon.css">
+    <link rel="stylesheet" href="configurationpage?name=zooid_shared.css">
+
+</div>

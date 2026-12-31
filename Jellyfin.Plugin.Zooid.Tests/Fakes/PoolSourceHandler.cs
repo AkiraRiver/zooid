@@ -72,6 +72,12 @@ public sealed class PoolSourceHandler : HttpMessageHandler
     /// <summary>Gets every request, as method, host, path and query, and Range header.</summary>
     public List<(string Method, string Host, string Path, string? Range)> Requests { get; } = new();
 
+    /// <summary>Whether a path asks for a whole file from the source that holds it.</summary>
+    /// <param name="path">The path, with or without its query.</param>
+    /// <returns><c>true</c> for a file request.</returns>
+    public static bool IsFile(string path)
+        => path.StartsWith("/Zooid/Peer/Items/", StringComparison.Ordinal) && path.Split('?')[0].EndsWith("/File", StringComparison.Ordinal);
+
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -79,7 +85,7 @@ public sealed class PoolSourceHandler : HttpMessageHandler
         var range = request.Headers.Range?.ToString();
         Requests.Add((request.Method.Method, uri.Host, uri.PathAndQuery, range));
         var path = uri.AbsolutePath;
-        if (path.StartsWith(SourceServerClient.PiecesPath, StringComparison.Ordinal))
+        if (path.EndsWith("/Pieces", StringComparison.Ordinal))
         {
             if (PiecesTimeOut)
             {
@@ -101,9 +107,9 @@ public sealed class PoolSourceHandler : HttpMessageHandler
             return answer;
         }
 
-        if (path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal))
+        if (IsFile(path))
         {
-            var first = Requests.Count(r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal)) == 1;
+            var first = Requests.Count(r => IsFile(r.Path)) == 1;
             if (first && FirstFileTimesOut)
             {
                 throw new TaskCanceledException("timed out", new TimeoutException());
@@ -114,12 +120,12 @@ public sealed class PoolSourceHandler : HttpMessageHandler
             return answer;
         }
 
-        if (path.StartsWith("/Zooid/Peer/Stream/", StringComparison.Ordinal))
+        if (path.EndsWith("/Stream", StringComparison.Ordinal))
         {
             return Ranged(Data, request.Headers.Range, null);
         }
 
-        if (path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal))
+        if (path.StartsWith("/Zooid/Peer/Depot/Items/", StringComparison.Ordinal))
         {
             if (Permit is null || !uri.Query.Contains("permit=" + Uri.EscapeDataString(Permit), StringComparison.Ordinal))
             {

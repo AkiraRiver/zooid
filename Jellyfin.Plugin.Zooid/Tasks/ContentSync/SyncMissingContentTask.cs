@@ -431,8 +431,9 @@ public class SyncMissingContentTask
         {
             LinkNfo.Record(record);
         }
-        else
+        else if (!LinkPaths.IsSong(record.SourcePath))
         {
+            // Jellyfin reads no .nfo for a song, whose details are saved on its item instead.
             await WriteLinkNfoAsync(record, nfoRecorded, cancellationToken).ConfigureAwait(false);
         }
 
@@ -497,6 +498,12 @@ public class SyncMissingContentTask
             || MediaItemUtilities.GetItemSize(item) != record.SourceSize)
         {
             throw new ReasonException(TranslationKeys.RowSourceChanged, source.Name, name);
+        }
+
+        // A book's .strm is sent to players as it is, secret included, so only what sync would link becomes one.
+        if (!LinkPaths.CanLink(item, LinkPaths.IsLinkableSong(item) && MusicLibraries.Holds(_libraryManager, record.LocalLibraryId)))
+        {
+            throw new ReasonException(TranslationKeys.RowCannotBeLink, name);
         }
 
         var capabilities = await source.Client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
@@ -1017,6 +1024,7 @@ public class SyncMissingContentTask
             foreach (var library in _libraryManager.GetVirtualFolders() ?? new List<MediaBrowser.Model.Entities.VirtualFolderInfo>())
             {
                 if (library.LibraryOptions is { EnableChapterImageExtraction: false }
+                    && library.CollectionType != MediaBrowser.Model.Entities.CollectionTypeOptions.music
                     && Guid.TryParse(library.ItemId, out var id)
                     && linked.Any(l => Guid.TryParse(l, out var mapped) && mapped == id))
                 {
