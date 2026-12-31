@@ -6,7 +6,9 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
@@ -252,12 +254,86 @@ public sealed class LinkPlaybackReporterTests
         Assert.Equal(new[] { "one", "two" }, handler.Bodies.Select(body => JsonDocument.Parse(body).RootElement.GetProperty("PlaySessionId").GetString()));
     }
 
-    private LinkPlaybackReporter Reporter(ISourceServerClientFactory factory, User? viewer = null)
+    /// <summary>
+    /// The stop Jellyfin makes for a player that went silent names no play session, and the source is told which one it was.
+    /// True: the source ends that player's transcode.
+    /// False: it would not know what to end.
+    /// </summary>
+    [Fact]
+    public async Task PlaybackStopped_WithNoPlaySession_NamesTheLastOne()
+    {
+        var viewer = new User("joe", "Default", "Default");
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        _grants.Grant(Link.LinkId, viewer.Id, new LinkRoute("b", "bbbb"));
+        using var reporter = Reporter(new LinkStubClientFactory(handler), viewer);
+        await reporter.StartAsync(CancellationToken.None);
+        var item = new Movie { Id = Guid.NewGuid(), Path = LinkPath };
+        var session = new MediaBrowser.Controller.Session.SessionInfo(_sessions, NullLogger.Instance) { Id = "tv" };
+        ((EventHandler<PlaybackProgressEventArgs>)_sessionStub.Calls.Single(c => c.Name == "add_PlaybackStart").Args[0]!)(this, new PlaybackProgressEventArgs { Item = item, Users = new List<User> { viewer }, Session = session, PlaySessionId = "one" });
+        ((EventHandler<PlaybackStopEventArgs>)_sessionStub.Calls.Single(c => c.Name == "add_PlaybackStopped").Args[0]!)(this, new PlaybackStopEventArgs { Item = item, Users = new List<User> { viewer }, Session = session });
+        for (var i = 0; i < 100 && handler.Bodies.Count < 2; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        await reporter.StopAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "one", "one" }, handler.Bodies.Select(body => JsonDocument.Parse(body).RootElement.GetProperty("PlaySessionId").GetString()));
+    }
+
+    /// <summary>
+    /// A play its source transcodes is reported and shown as a transcode, though Jellyfin found no ffmpeg here and called it direct play.
+    /// True: both dashboards say what happens, and Jellyfin's own repeats do not keep a closed app's transcode alive.
+    /// False: an admin would see direct play on both servers while one of them transcodes.
+    /// </summary>
+    [Fact]
+    public async Task PlaybackStart_OfATranscodeOnTheSource_IsShownAsOne()
+    {
+        var viewer = new User("joe", "Default", "Default");
+        viewer.SetPermission(PermissionKind.EnableVideoPlaybackTranscoding, true);
+        _grants.Grant(Link.LinkId, viewer.Id, new LinkRoute("b", "bbbb"));
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath.Contains("/Playlist", StringComparison.Ordinal)
+            ? ControllerTestHarness.Json("{\"Playlist\":\"#EXTM3U\\nhls1/main/0.ts?runtimeTicks=0&actualSegmentLengthTicks=60000000\\n\"}")
+            : new HttpResponseMessage(HttpStatusCode.OK));
+        var factory = new LinkStubClientFactory(handler);
+        var transcoder = LinkTranscoderTests.Over(factory, _grants, viewer, "b");
+        await LinkTranscoderTests.AskPlaylist(transcoder, Link, viewer, "play");
+        Assert.NotNull(transcoder.ShownFor("play"));
+
+        using var reporter = Reporter(factory, viewer, transcoder);
+        await reporter.StartAsync(CancellationToken.None);
+        var onStart = (EventHandler<PlaybackProgressEventArgs>)_sessionStub.Calls.Single(c => c.Name == "add_PlaybackStart").Args[0]!;
+        var onProgress = (EventHandler<PlaybackProgressEventArgs>)_sessionStub.Calls.Single(c => c.Name == "add_PlaybackProgress").Args[0]!;
+        PlaybackProgressEventArgs Event(bool automated) => new()
+        {
+            Item = new Movie { Id = Guid.NewGuid(), Path = LinkPath },
+            Users = new List<User> { viewer },
+            Session = new MediaBrowser.Controller.Session.SessionInfo(_sessions, NullLogger.Instance) { Id = "tv", PlayState = new MediaBrowser.Model.Session.PlayerStateInfo { PlayMethod = MediaBrowser.Model.Session.PlayMethod.DirectPlay } },
+            PlaySessionId = "play",
+            IsAutomated = automated
+        };
+
+        var (start, repeat) = (Event(false), Event(true));
+        handler.Bodies.Clear();
+        onStart(this, start);
+        onProgress(this, repeat);
+        for (var i = 0; i < 100 && handler.Bodies.Count < 1; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        await reporter.StopAsync(CancellationToken.None);
+
+        Assert.Equal("Transcode", JsonDocument.Parse(Assert.Single(handler.Bodies)).RootElement.GetProperty("PlayMethod").GetString());
+        Assert.All(new[] { start, repeat }, e => Assert.Equal((MediaBrowser.Model.Session.PlayMethod.Transcode, "h264"), (e.Session.PlayState.PlayMethod, e.Session.TranscodingInfo.VideoCodec)));
+    }
+
+    private LinkPlaybackReporter Reporter(ISourceServerClientFactory factory, User? viewer = null, LinkTranscoder? transcoder = null)
     {
         _ = viewer;
         var config = new PluginConfiguration();
         config.Servers.Add(new SourceServer { Key = "b", Name = "Server B", Url = "http://b:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull });
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        return new LinkPlaybackReporter(_sessions, library, _registry, new FakeConfigManager(config), factory, _grants, NullLogger<LinkPlaybackReporter>.Instance);
+        return new LinkPlaybackReporter(_sessions, library, _registry, new FakeConfigManager(config), factory, _grants, NullLogger<LinkPlaybackReporter>.Instance, transcoder: transcoder);
     }
 }

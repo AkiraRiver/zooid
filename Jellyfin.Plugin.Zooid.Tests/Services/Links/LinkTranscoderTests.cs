@@ -193,11 +193,12 @@ public sealed class LinkTranscoderTests : IDisposable
     /// True: a moment's trouble does not start a second transcode on this server.
     /// False: both servers would transcode the rest of the film.
     /// </summary>
-    /// <param name="dropped">Whether the connection drops, or the source answers with an error.</param>
+    /// <param name="answer">The error the source answers with, or null when the connection drops.</param>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AnswerAsync_SegmentFailsOnce_IsAskedForAgain(bool dropped)
+    [InlineData(null)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task AnswerAsync_SegmentFailsOnce_IsAskedForAgain(HttpStatusCode? answer)
     {
         var failed = false;
         _source = path =>
@@ -213,7 +214,7 @@ public sealed class LinkTranscoderTests : IDisposable
             }
 
             failed = true;
-            return dropped ? throw new HttpRequestException("gone") : new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("no") };
+            return answer is not { } status ? throw new HttpRequestException("gone") : new HttpResponseMessage(status) { Content = new StringContent("no") };
         };
 
         await Ask(LinkTranscodes.PlaylistAction, Player);
@@ -221,6 +222,51 @@ public sealed class LinkTranscoderTests : IDisposable
         Assert.IsType<LinkRelayResult>(await Ask(LinkTranscodes.SegmentAction, Player));
         Assert.Equal(3, _asked.Count);
         Assert.False(_health.IsDown("a"));
+    }
+
+    /// <summary>
+    /// A segment asked for as the player stops is not found, and starts nothing on either server, until the play goes on.
+    /// True: both servers fall quiet when the viewer leaves.
+    /// False: a transcode would start again and run for a minute with nobody watching.
+    /// </summary>
+    [Fact]
+    public async Task AnswerAsync_SegmentAfterTheStop_StartsNothing()
+    {
+        await Ask(LinkTranscodes.PlaylistAction, Player);
+        _source = _ =>
+        {
+            _transcoder.Ended("play");
+            return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("gone") };
+        };
+        _asked.Clear();
+
+        Assert.IsType<NotFoundResult>(await Ask(LinkTranscodes.SegmentAction, Player));
+        Assert.IsType<NotFoundResult>(await Ask(LinkTranscodes.SegmentAction, Player));
+        Assert.Single(_asked);
+
+        _source = _ => Bytes("segment");
+        _transcoder.GoesOn("play");
+        Assert.IsType<LinkRelayResult>(await Ask(LinkTranscodes.SegmentAction, Player));
+    }
+
+    /// <summary>
+    /// A play its source transcodes is shown as a transcode, with what the player asked for, until this server takes it over.
+    /// True: the dashboard says what is happening.
+    /// False: an admin would read direct play and think nothing transcodes.
+    /// </summary>
+    [Fact]
+    public async Task ShownFor_IsThePlayTheSourceTranscodes()
+    {
+        Assert.Null(_transcoder.ShownFor("play"));
+
+        await Ask(LinkTranscodes.PlaylistAction, Player + "&AudioCodec=aac,mp3&VideoBitrate=3000000&AudioBitrate=128000&MaxWidth=1280&TranscodeReasons=ContainerBitrateExceedsLimit");
+        var info = _transcoder.ShownFor("play");
+        Assert.Equal(("h264", "aac", 3128000, 1280, MediaBrowser.Model.Session.TranscodeReason.ContainerBitrateExceedsLimit), (info!.VideoCodec, info.AudioCodec, info.Bitrate, info.Width, info.TranscodeReasons));
+        Assert.Null(_transcoder.ShownFor("other"));
+
+        _source = _ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("no") };
+        Assert.Null(await Ask(LinkTranscodes.SegmentAction, Player));
+        Assert.Null(_transcoder.ShownFor("play"));
     }
 
     private static HttpResponseMessage Bytes(string text)
@@ -242,4 +288,33 @@ public sealed class LinkTranscoderTests : IDisposable
         var context = new ActionContext(http, route, new ControllerActionDescriptor { ControllerName = LinkTranscodes.Controller, ActionName = action });
         return new ActionExecutingContext(context, new List<IFilterMetadata>(), new Dictionary<string, object?>(), new object());
     }
+
+    /// <summary>A transcoder for one viewer of one source that transcodes.</summary>
+    /// <param name="factory">Reaches the source.</param>
+    /// <param name="grants">Where the viewer streams from.</param>
+    /// <param name="viewer">The viewer.</param>
+    /// <param name="server">The source's key.</param>
+    /// <returns>The transcoder.</returns>
+    internal static LinkTranscoder Over(Jellyfin.Plugin.Zooid.Services.Clients.ISourceServerClientFactory factory, LinkGrants grants, User viewer, string server)
+    {
+        var config = new PluginConfiguration();
+        config.Servers.Add(new SourceServer { Key = server, Name = "Source", Url = "http://a:8096", Identity = new ConnectionIdentity { Accepted = true, ServerId = "source" } });
+        var (access, accessStub) = InterfaceStub.Create<ILinkAccess>();
+        accessStub.Answer(nameof(ILinkAccess.AllowsTranscoding), _ => true);
+        var (users, usersStub) = InterfaceStub.Create<IUserManager>();
+        usersStub.Answer(nameof(IUserManager.GetUserById), _ => viewer);
+        var (media, mediaStub) = InterfaceStub.Create<IMediaSourceManager>();
+        mediaStub.Answer(nameof(IMediaSourceManager.GetMediaStreams), _ => new List<MediaStream> { new() { Index = 0, Type = MediaStreamType.Video }, new() { Index = 1, Type = MediaStreamType.Audio } });
+        var services = new ServiceCollection().AddSingleton(users).AddSingleton(media).BuildServiceProvider();
+        return new LinkTranscoder(new FakeConfigManager(config), factory, access, grants, new LinkHealth(), services, NullLogger<LinkTranscoder>.Instance);
+    }
+
+    /// <summary>Asks a transcoder for a playlist, as a player does.</summary>
+    /// <param name="transcoder">The transcoder.</param>
+    /// <param name="link">The link played.</param>
+    /// <param name="viewer">Who plays it.</param>
+    /// <param name="play">The play session.</param>
+    /// <returns>The answer.</returns>
+    internal static Task<IActionResult?> AskPlaylist(LinkTranscoder transcoder, LinkEntry link, User viewer, string play)
+        => transcoder.AnswerAsync(Executing(LinkTranscodes.PlaylistAction, Player.Replace("=play&", "=" + play + "&", StringComparison.Ordinal)), Version, link, viewer.Id);
 }

@@ -15,6 +15,7 @@ using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Net;
+using MediaBrowser.Model.Session;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -44,6 +45,12 @@ public sealed class LinkTranscoder
     private readonly IServiceProvider _services;
     private readonly ILogger<LinkTranscoder> _logger;
     private readonly ExpiringMap<string, LinkRoute> _plays = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
+
+    /// <summary>The play sessions that stopped a moment ago.</summary>
+    private readonly ExpiringMap<string, bool> _ended = new(MaxPlays, TimeSpan.FromSeconds(10), comparer: StringComparer.Ordinal);
+
+    /// <summary>What each play session is transcoded to, for the dashboard.</summary>
+    private readonly ExpiringMap<string, TranscodingInfo> _shown = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkTranscoder"/> class.
@@ -81,6 +88,35 @@ public sealed class LinkTranscoder
     /// <summary>Gets how long a source has to start sending a segment, which on a seek includes starting its transcode.</summary>
     public static TimeSpan SegmentTimeout { get; } = TimeSpan.FromSeconds(90);
 
+    /// <summary>
+    /// Notes that a play session stopped. A segment its player asked for just before would otherwise start a transcode again,
+    /// on the source or here, and it would run for a minute with nobody watching.
+    /// </summary>
+    /// <param name="playSessionId">The play session.</param>
+    public void Ended(string? playSessionId)
+    {
+        if (!string.IsNullOrEmpty(playSessionId))
+        {
+            _ended.Set(playSessionId, true);
+        }
+    }
+
+    /// <summary>Notes that a play session goes on, as when a player reports it again after a stop.</summary>
+    /// <param name="playSessionId">The play session.</param>
+    public void GoesOn(string? playSessionId)
+    {
+        if (!string.IsNullOrEmpty(playSessionId))
+        {
+            _ended.Remove(playSessionId);
+        }
+    }
+
+    /// <summary>What a source transcodes a play session to, or null when none does.</summary>
+    /// <param name="playSessionId">The play session.</param>
+    /// <returns>What the dashboard shows of the transcode, or null.</returns>
+    public TranscodingInfo? ShownFor(string? playSessionId)
+        => !string.IsNullOrEmpty(playSessionId) && _shown.TryGet(playSessionId, out var info) ? info : null;
+
     /// <summary>Answers one HLS request for a link.</summary>
     /// <param name="context">The request, which the caller has checked the viewer's permission for.</param>
     /// <param name="versionId">The version of the item that is the link.</param>
@@ -115,7 +151,8 @@ public sealed class LinkTranscoder
     /// <summary>Picks the source for a play and answers with its playlist, or forgets the play and returns null.</summary>
     private async Task<IActionResult?> PlaylistAsync(HttpContext http, string play, string playSession, Guid versionId, LinkEntry link, Guid userId)
     {
-        _plays.Remove(play);
+        Forget(play, playSession);
+        GoesOn(playSession);
 
         // A holder has no library to transcode from, so the link's own server is asked in its place.
         var route = LinkFallback.ReportedTo(link, _grants.RouteFor(link.LinkId, userId));
@@ -142,6 +179,8 @@ public sealed class LinkTranscoder
             }
 
             _plays.Set(play, route);
+            _shown.Set(playSession, Describe(http.Request.Query));
+            _logger.LogInformation("'{Server}' transcodes {Path} for this server", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(link.LinkPath));
             return new ContentResult { Content = dressed, ContentType = MimeTypes.GetMimeType("playlist.m3u8"), StatusCode = StatusCodes.Status200OK };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -160,13 +199,18 @@ public sealed class LinkTranscoder
             return null;
         }
 
+        if (HasEnded(playSession))
+        {
+            return new NotFoundResult();
+        }
+
         var http = context.HttpContext;
         var segment = $"{context.RouteData.Values["segmentId"]}.{context.RouteData.Values["container"]}";
         if (ServerFor(route) is not { } server
             || LinkViewer.IdFor(server, userId) is not { } viewer
             || Shape(http.Request.Query, versionId) is not { } values)
         {
-            _plays.Remove(play);
+            Forget(play, playSession);
             return null;
         }
 
@@ -181,10 +225,18 @@ public sealed class LinkTranscoder
             if (response.IsSuccessStatusCode)
             {
                 _plays.Set(play, route);
+                _shown.Set(playSession, ShownFor(playSession) ?? Describe(http.Request.Query));
                 http.Response.RegisterForDispose(response);
                 http.Response.RegisterForDispose(client);
                 http.Response.RegisterForDispose(_grants.Hold(link.LinkId, userId));
                 return new LinkRelayResult(response, MimeTypes.GetMimeType(segment), LinkStreamer.StallTimeout, _logger);
+            }
+
+            if (HasEnded(playSession))
+            {
+                response.Dispose();
+                client.Dispose();
+                return new NotFoundResult();
             }
 
             LeftHere(server, link, ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture));
@@ -200,7 +252,7 @@ public sealed class LinkTranscoder
             throw;
         }
 
-        _plays.Remove(play);
+        Forget(play, playSession);
         response?.Dispose();
         client.Dispose();
         return null;
@@ -210,12 +262,13 @@ public sealed class LinkTranscoder
     /// Asks for a segment, and once more after a dropped connection or a failure of the source. Giving up starts a transcode here beside
     /// the source's, which costs both servers far more than a second request.
     /// </summary>
-    private static async Task<HttpResponseMessage> OpenSegmentAsync(SourceServerClient client, string itemId, string segment, string viewer, string playSession, Dictionary<string, string> values, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> OpenSegmentAsync(SourceServerClient client, string itemId, string segment, string viewer, string playSession, Dictionary<string, string> values, CancellationToken cancellationToken)
     {
         try
         {
             var response = await client.OpenTranscodeSegmentAsync(itemId, segment, viewer, playSession, values, cancellationToken).ConfigureAwait(false);
-            if ((int)response.StatusCode is < 500 or StatusCodes.Status501NotImplemented)
+            // A segment is missing when its transcode ended as it was asked for, and asking again starts one.
+            if (HasEnded(playSession) || (int)response.StatusCode is (< 500 and not StatusCodes.Status404NotFound) or StatusCodes.Status501NotImplemented)
             {
                 return response;
             }
@@ -274,6 +327,35 @@ public sealed class LinkTranscoder
         return values;
 
         bool Is(string name, string value) => string.Equals(query[name].ToString(), value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool HasEnded(string playSession) => _ended.TryGet(playSession, out _);
+
+    /// <summary>Forgets a play, which this server transcodes from now on.</summary>
+    private void Forget(string play, string playSession)
+    {
+        _plays.Remove(play);
+        _shown.Remove(playSession);
+    }
+
+    /// <summary>What a player asked for, as the dashboard shows a transcode. The first codec named is the one Jellyfin picks to encode.</summary>
+    private static TranscodingInfo Describe(IQueryCollection query)
+    {
+        int? video = Number("VideoBitrate"), audio = Number("AudioBitrate");
+        return new TranscodingInfo
+        {
+            VideoCodec = First("VideoCodec"),
+            AudioCodec = First("AudioCodec"),
+            Container = First("SegmentContainer"),
+            Bitrate = video is null && audio is null ? null : (video ?? 0) + (audio ?? 0),
+            Width = Number("MaxWidth") ?? Number("Width"),
+            Height = Number("MaxHeight") ?? Number("Height"),
+            AudioChannels = Number("TranscodingMaxAudioChannels"),
+            TranscodeReasons = Enum.TryParse<TranscodeReason>(query["TranscodeReasons"].ToString(), true, out var reasons) ? reasons : default
+        };
+
+        string? First(string name) => query[name].ToString().Split(',')[0] is { Length: > 0 } value ? value : null;
+        int? Number(string name) => int.TryParse(query[name].ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
     }
 
     /// <summary>Whether this server's own rules let a user transcode, which Jellyfin would check as its ffmpeg starts.</summary>

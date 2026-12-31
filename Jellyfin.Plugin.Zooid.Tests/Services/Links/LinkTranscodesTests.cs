@@ -187,4 +187,30 @@ public sealed class LinkTranscodesTests
         var killed = Assert.Single(host.Manager.Calls, c => c.Name == nameof(ITranscodeManager.KillTranscodingJobs));
         Assert.Contains(LinkTranscodes.SessionFor(peer, "v", Item, "one"), killed.Args);
     }
+
+    /// <summary>
+    /// A late stop of what a player left, sent once or twice, ends nothing but that, and a play with no transcode here ends none.
+    /// True: a viewer who picks a quality keeps the transcode it started.
+    /// False: the new transcode would be killed seconds in and its segments deleted, so the picture stops.
+    /// </summary>
+    [Fact]
+    public async Task ReportAsync_LateStopOfTheOldPlay_LeavesTheNewTranscode()
+    {
+        using var host = new HlsHost();
+        var peer = new SourceServer { Key = "a" };
+        var running = new[] { "new", "next" }.Select(play => LinkTranscodes.SessionFor(peer, "v", Item, play)).ToHashSet();
+        host.Manager.Answer(nameof(ITranscodeManager.GetTranscodingJob), args => running.Contains((string)args[0]!) ? System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(TranscodingJob)) : null);
+        host.Manager.Answer(nameof(ITranscodeManager.KillTranscodingJobs), _ => Task.CompletedTask);
+
+        Task Report(LinkPlaybackEvent kind, string play) => host.Transcodes.ReportAsync(peer, new PeerPlaybackReport { Event = kind, ItemId = Item.ToString("N"), ViewerId = "v", SessionKey = "tv", PlaySessionId = play });
+        await Report(LinkPlaybackEvent.Start, "direct");
+        await Report(LinkPlaybackEvent.Start, "new");
+        await Report(LinkPlaybackEvent.Stop, "direct");
+        await Report(LinkPlaybackEvent.Stop, "direct");
+        await Report(LinkPlaybackEvent.Start, "direct");
+        Assert.DoesNotContain(host.Manager.Calls, c => c.Name == nameof(ITranscodeManager.KillTranscodingJobs));
+
+        await Report(LinkPlaybackEvent.Stop, "new");
+        Assert.Contains(LinkTranscodes.SessionFor(peer, "v", Item, "new"), Assert.Single(host.Manager.Calls, c => c.Name == nameof(ITranscodeManager.KillTranscodingJobs)).Args);
+    }
 }

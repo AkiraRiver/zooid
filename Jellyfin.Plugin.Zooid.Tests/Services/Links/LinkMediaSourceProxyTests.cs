@@ -99,6 +99,54 @@ public sealed class LinkMediaSourceProxyTests
         Assert.Single(manager.GetMediaStreams(Guid.NewGuid()));
     }
 
+    /// <summary>
+    /// A play gives the item the address its link holds now, as the refresh it skips would have.
+    /// True: a transcode on this server reads the film through the link.
+    /// False: ffmpeg would be handed the .strm itself, or an address that is gone, and fail.
+    /// </summary>
+    /// <param name="probe">Whether the caller allows a probe, which a transcode does not.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetPlaybackMediaSources_GivesTheItemTheLinksAddress(bool probe)
+    {
+        var folder = System.IO.Directory.CreateTempSubdirectory("zooid").FullName;
+        try
+        {
+            var path = System.IO.Path.Combine(folder, "Film.strm");
+            await System.IO.File.WriteAllTextAsync(path, "http://127.0.0.1:8096/Zooid/Videos/aaaa?k=now\n");
+            _links.Add(new LinkEntry(path, "/m/Film.mkv", "aaaa", "a", 1));
+            var item = new Movie { Id = Guid.NewGuid(), Path = path, RunTimeTicks = 1, ShortcutPath = "http://127.0.0.1:1/old" };
+
+            MediaSourceInfo Version() => new() { Path = path, Protocol = MediaBrowser.Model.MediaInfo.MediaProtocol.File };
+            _calls.Answer(nameof(IMediaSourceManager.GetPlaybackMediaSources), _ => Task.FromResult<IReadOnlyList<MediaSourceInfo>>(new[] { Version() }));
+            _calls.Answer(nameof(IMediaSourceManager.GetStaticMediaSources), _ => new[] { Version() });
+            _calls.Answer(nameof(IMediaSourceManager.GetMediaSource), _ => Task.FromResult(Version()));
+
+            var proxy = Proxy();
+            var plain = new Movie { Id = Guid.NewGuid(), Path = "/m/Film.mkv" };
+            var sources = new[]
+            {
+                (await proxy.GetPlaybackMediaSources(item, null!, probe, true, CancellationToken.None))[0],
+                (await proxy.GetPlaybackMediaSources(plain, null!, probe, true, CancellationToken.None))[0],
+                proxy.GetStaticMediaSources(plain, true)[0],
+                await proxy.GetMediaSource(plain, "x", null!, true, CancellationToken.None)
+            };
+
+            const string Address = "http://127.0.0.1:8096/Zooid/Videos/aaaa?k=now";
+            Assert.Equal((true, Address), (item.IsShortcut, item.ShortcutPath));
+            Assert.All(sources, source => Assert.Equal((Address, MediaBrowser.Model.MediaInfo.MediaProtocol.Http, true), (source.Path, source.Protocol, source.IsRemote)));
+
+            item.ShortcutPath = null;
+            proxy.GetStaticMediaSources(item, true);
+            Assert.Equal(Address, item.ShortcutPath);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, true);
+        }
+    }
+
     private IMediaSourceManager Proxy()
     {
         var library = InterfaceStub.Create<ILibraryManager>().Proxy;

@@ -70,30 +70,95 @@ public class LinkMediaSourceProxy : DispatchProxy
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         ArgumentNullException.ThrowIfNull(targetMethod);
-        if (targetMethod.Name == nameof(IMediaSourceManager.GetPlaybackMediaSources)
-            && args is [BaseItem item, var user, true, bool substitute, CancellationToken token]
-            && item.Path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) == true)
+        var played = args is [BaseItem first, ..] ? first : null;
+        var isStrm = played?.Path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) == true;
+        switch (targetMethod.Name)
         {
-            return SourcesAsync(item, (User?)user, substitute, token);
-        }
+            case nameof(IMediaSourceManager.GetPlaybackMediaSources) when args is [BaseItem item, var user, bool probe, bool substitute, CancellationToken token]:
+                return SourcesAsync(item, (User?)user, probe, isStrm, substitute, token);
 
-        return targetMethod.Invoke(_inner, BindingFlags.DoNotWrapExceptions, null, args, null);
+            // Lists ask for this per item, so the file is read only where the item has lost its address.
+            case nameof(IMediaSourceManager.GetStaticMediaSources):
+                if (isStrm && string.IsNullOrEmpty(played!.ShortcutPath))
+                {
+                    Try(info => info.KeepAddress(played));
+                }
+
+                return Addressed((IReadOnlyList<MediaSourceInfo>?)Call(targetMethod, args));
+            case nameof(IMediaSourceManager.GetMediaSource) when Call(targetMethod, args) is Task<MediaSourceInfo> source:
+                return AddressedAsync(source);
+            default:
+                return Call(targetMethod, args);
+        }
     }
 
-    private async Task<IReadOnlyList<MediaSourceInfo>> SourcesAsync(BaseItem item, User? user, bool substitute, CancellationToken cancellationToken)
+    private object? Call(MethodInfo method, object?[]? args)
+        => method.Invoke(_inner, BindingFlags.DoNotWrapExceptions, null, args, null);
+
+    /// <summary>Does something for a link. A failure is only logged, since it must leave Jellyfin to do what it always does.</summary>
+    private void Try(Action<LinkPlayInfo> action)
     {
-        var ready = false;
+        try
+        {
+            if (_services.GetService<LinkPlayInfo>() is { } info)
+            {
+                action(info);
+            }
+        }
+        catch (Exception ex)
+        {
+            _services.GetService<ILogger<LinkMediaSourceProxy>>()?.LogWarning(ex, "Could not give a link its address, so Jellyfin has what it saved");
+        }
+    }
+
+    private IReadOnlyList<MediaSourceInfo>? Addressed(IReadOnlyList<MediaSourceInfo>? sources)
+    {
+        for (var i = 0; i < (sources?.Count ?? 0); i++)
+        {
+            var source = sources![i];
+            if (source.Path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                Try(info => info.KeepAddress(source));
+            }
+        }
+
+        return sources;
+    }
+
+    private async Task<MediaSourceInfo> AddressedAsync(Task<MediaSourceInfo> asked)
+    {
+        var source = await asked.ConfigureAwait(false);
+        if (source is not null)
+        {
+            Addressed([source]);
+        }
+
+        return source!;
+    }
+
+    private async Task<IReadOnlyList<MediaSourceInfo>> SourcesAsync(BaseItem item, User? user, bool probe, bool isStrm, bool substitute, CancellationToken cancellationToken)
+    {
+        if (isStrm)
+        {
+            Try(info => info.KeepAddress(item));
+            probe = probe && !await ReadyAsync(item).ConfigureAwait(false);
+        }
+
+        return Addressed(await _inner.GetPlaybackMediaSources(item, user!, probe, substitute, cancellationToken).ConfigureAwait(false))!;
+    }
+
+    private async Task<bool> ReadyAsync(BaseItem item)
+    {
 
         // A failure here must leave Jellyfin to do what it always does.
         try
         {
-            ready = _services.GetService<LinkPlayInfo>() is { } info && await info.ReadyAsync(item, _inner.GetMediaStreams).ConfigureAwait(false);
+            return _services.GetService<LinkPlayInfo>() is { } info && await info.ReadyAsync(item, _inner.GetMediaStreams).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _services.GetService<ILogger<LinkMediaSourceProxy>>()?.LogWarning(ex, "Could not tell whether a link has its media info, so Jellyfin probes it");
+            return false;
         }
-
-        return await _inner.GetPlaybackMediaSources(item, user!, !ready, substitute, cancellationToken).ConfigureAwait(false);
     }
 }

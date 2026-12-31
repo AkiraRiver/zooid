@@ -179,16 +179,20 @@ public sealed class LinkTranscodes
 
         var player = peer.Key + "|" + report.SessionKey;
         var left = _playing.TryGet(player, out var last) && !string.Equals(last, session, StringComparison.Ordinal) ? last : null;
+
+        // Players send the stop of what they left after they started the next, and some send it twice, so a stop ends no other transcode.
         if (report.Event == LinkPlaybackEvent.Stop)
         {
-            _playing.Remove(player);
-        }
-        else
-        {
-            _playing.Set(player, session);
+            if (left is null)
+            {
+                _playing.Remove(player);
+            }
+
+            return;
         }
 
-        if (left is not null && _transcodes.GetTranscodingJob(left) is not null)
+        _playing.Set(player, session);
+        if (left is not null && _transcodes.GetTranscodingJob(session) is not null && _transcodes.GetTranscodingJob(left) is not null)
         {
             await _transcodes.KillTranscodingJobs(DeviceFor(left), left, _ => true).ConfigureAwait(false);
         }

@@ -58,6 +58,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
     private readonly ConcurrentDictionary<string, byte> _reported = new(StringComparer.Ordinal);
 
     private readonly LinkCache? _cache;
+    private readonly LinkTranscoder? _transcoder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkPlaybackReporter"/> class.
@@ -70,6 +71,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
     /// <param name="grants">Tells which server each viewer streams from.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="cache">The link cache, whose playback is not reported, or null.</param>
+    /// <param name="transcoder">Tells which plays a source transcodes, or null.</param>
     public LinkPlaybackReporter(
         ISessionManager sessionManager,
         ILibraryManager libraryManager,
@@ -78,9 +80,11 @@ public sealed class LinkPlaybackReporter : BackgroundService
         ISourceServerClientFactory clientFactory,
         LinkGrants grants,
         ILogger<LinkPlaybackReporter> logger,
-        LinkCache? cache = null)
+        LinkCache? cache = null,
+        LinkTranscoder? transcoder = null)
     {
         _cache = cache;
+        _transcoder = transcoder;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
         _links = links;
@@ -123,8 +127,8 @@ public sealed class LinkPlaybackReporter : BackgroundService
             || (ex is HttpRequestException http && (http.StatusCode is null || (int)http.StatusCode >= 500));
 
     /// <summary>
-    /// How playback of a link shows on the source, which is direct play or direct stream. The source's own
-    /// transcode, when it runs one, belongs to no session there.
+    /// How playback of a link that the source does not transcode shows there, which is direct play or direct stream.
+    /// A transcode this server runs is a stream of the file to the source.
     /// </summary>
     /// <param name="method">How the viewer here plays it.</param>
     /// <returns>DirectPlay, or DirectStream for anything else.</returns>
@@ -225,20 +229,55 @@ public sealed class LinkPlaybackReporter : BackgroundService
         }
     }
 
-    private void OnStart(object? sender, PlaybackProgressEventArgs e) => Enqueue(e, LinkPlaybackEvent.Start);
+    private void OnStart(object? sender, PlaybackProgressEventArgs e)
+    {
+        _transcoder?.GoesOn(e.PlaySessionId);
+        ShowTranscode(e);
+        Enqueue(e, LinkPlaybackEvent.Start);
+    }
 
     private void OnProgress(object? sender, PlaybackProgressEventArgs e)
     {
+        var transcoded = ShowTranscode(e);
+
         // Jellyfin repeats a silent player's last report each second, which would keep the source transcoding for an app that was closed.
-        if (e.IsAutomated && e.Session?.PlayState?.PlayMethod == PlayMethod.Transcode)
+        if (e.IsAutomated && transcoded)
         {
             return;
+        }
+
+        if (!e.IsAutomated)
+        {
+            _transcoder?.GoesOn(e.PlaySessionId);
         }
 
         Enqueue(e, LinkPlaybackEvent.Progress);
     }
 
-    private void OnStopped(object? sender, PlaybackStopEventArgs e) => Enqueue(e, LinkPlaybackEvent.Stop);
+    /// <summary>
+    /// Shows a play its source transcodes as a transcode here. Jellyfin looks for an ffmpeg of its own, finds none, and calls it direct play.
+    /// </summary>
+    private bool ShowTranscode(PlaybackProgressEventArgs e)
+    {
+        if (_transcoder?.ShownFor(e.PlaySessionId) is not { } info)
+        {
+            return false;
+        }
+
+        if (e.Session is { PlayState: { } state } session)
+        {
+            state.PlayMethod = PlayMethod.Transcode;
+            session.TranscodingInfo = info;
+        }
+
+        return true;
+    }
+
+    private void OnStopped(object? sender, PlaybackStopEventArgs e)
+    {
+        _transcoder?.Ended(e.PlaySessionId);
+        Enqueue(e, LinkPlaybackEvent.Stop);
+    }
 
     /// <summary>
     /// Queues a report of one playback event when it is for a link the source streams. A film held in several
@@ -265,11 +304,13 @@ public sealed class LinkPlaybackReporter : BackgroundService
                 return;
             }
 
+            // Jellyfin's own stop of a player that went silent names no play session, and the source ends a transcode by that alone.
+            string? known = null;
             if (kind == LinkPlaybackEvent.Progress)
             {
                 var now = DateTime.UtcNow;
                 // A change of quality starts a new play session, and the source ends the old one's transcode when it hears of it.
-                var moved = !string.IsNullOrEmpty(e.PlaySessionId) && !(_playSessions.TryGetValue(viewer, out var known) && string.Equals(known, e.PlaySessionId, StringComparison.Ordinal));
+                var moved = !string.IsNullOrEmpty(e.PlaySessionId) && !(_playSessions.TryGetValue(viewer, out known) && string.Equals(known, e.PlaySessionId, StringComparison.Ordinal));
                 if (!moved && !ProgressDue(_lastProgress.TryGetValue(viewer, out var last) ? last : null, e.IsPaused, now))
                 {
                     return;
@@ -284,7 +325,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
             else
             {
                 _lastProgress.TryRemove(viewer, out _);
-                _playSessions.TryRemove(viewer, out _);
+                _playSessions.TryRemove(viewer, out known);
             }
 
             if (kind != LinkPlaybackEvent.Stop && !string.IsNullOrEmpty(e.PlaySessionId))
@@ -301,10 +342,10 @@ public sealed class LinkPlaybackReporter : BackgroundService
                 ItemId = route.ItemId,
                 ViewerId = server is null ? null : LinkViewer.IdFor(server, userId),
                 SessionKey = sessionKey,
-                PlaySessionId = e.PlaySessionId,
+                PlaySessionId = string.IsNullOrEmpty(e.PlaySessionId) ? known : e.PlaySessionId,
                 PositionTicks = e.PlaybackPositionTicks,
                 IsPaused = e.IsPaused,
-                PlayMethod = ReportedMethod(e.Session?.PlayState?.PlayMethod?.ToString()),
+                PlayMethod = _transcoder?.ShownFor(e.PlaySessionId) is null ? ReportedMethod(e.Session?.PlayState?.PlayMethod?.ToString()) : nameof(PlayMethod.Transcode),
                 ClientType = e.ClientName
             }, 0));
         }

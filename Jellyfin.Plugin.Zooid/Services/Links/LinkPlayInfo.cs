@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.MediaInfo;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
@@ -76,6 +79,49 @@ public sealed class LinkPlayInfo
         finally
         {
             _asking.TryRemove(new KeyValuePair<Guid, Lazy<Task<bool>>>(item.Id, asking));
+        }
+    }
+
+    /// <summary>
+    /// Gives a link's item the address its .strm holds. Jellyfin keeps that in memory only and reads it in the refresh this plugin
+    /// skips, and without it a transcode here is handed the .strm itself.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    public void KeepAddress(BaseItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item is Video && AddressOf(item.Path) is { } url)
+        {
+            (item.IsShortcut, item.ShortcutPath) = (true, url);
+        }
+    }
+
+    /// <summary>Gives a media source that names a link's .strm the address in it, as for a link that is another version of the item played.</summary>
+    /// <param name="source">The media source.</param>
+    public void KeepAddress(MediaSourceInfo source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.Protocol == MediaProtocol.File && AddressOf(source.Path) is { } url)
+        {
+            (source.Path, source.Protocol, source.IsRemote) = (url, MediaProtocol.Http, true);
+        }
+    }
+
+    private string? AddressOf(string? path)
+    {
+        if (path?.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase) != true || _links.Find(path) is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return LinkFiles.ReadUrl(path) is { } url && LinkFiles.PointsAtLinkRoute(url) ? url : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Could not read the link {Path}, so it keeps the address it had", FormatUtilities.SanitizeForLog(path));
+            return null;
         }
     }
 

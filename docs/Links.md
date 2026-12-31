@@ -90,6 +90,7 @@ The switch is on the source, under **Allow linking** on the connection for the l
 * **The stream limits and link speed apply**, as for any link stream.
 * **It covers HLS**, which Jellyfin's own apps use to transcode, whether the video is transcoded or copied into another container.
 * **It ends with the playback.** A stop report ends the transcode on the source, and so does a new one for the same player, as after a change of quality. One with no request and no report from the app ends after a minute.
+* **Both dashboards show it as a transcode**, though the ffmpeg runs on the source alone.
 
 The linking server transcodes the play itself, as it does with the switch off, in these cases:
 

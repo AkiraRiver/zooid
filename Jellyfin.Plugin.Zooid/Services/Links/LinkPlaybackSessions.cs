@@ -133,7 +133,9 @@ public sealed class LinkPlaybackSessions
         }
 
         var mediaSourceId = item.Id.ToString("N", CultureInfo.InvariantCulture);
-        var method = Enum.Parse<PlayMethod>(LinkPlaybackReporter.ReportedMethod(report.PlayMethod));
+        var method = string.Equals(report.PlayMethod, nameof(PlayMethod.Transcode), StringComparison.OrdinalIgnoreCase)
+            ? PlayMethod.Transcode
+            : Enum.Parse<PlayMethod>(LinkPlaybackReporter.ReportedMethod(report.PlayMethod));
         switch (report.Event)
         {
             case LinkPlaybackEvent.Start:

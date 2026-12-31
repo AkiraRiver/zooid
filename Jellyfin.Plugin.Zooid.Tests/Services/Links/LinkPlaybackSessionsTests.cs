@@ -239,7 +239,7 @@ public sealed class LinkPlaybackSessionsTests
         var start = (PlaybackStartInfo)Assert.Single(_managerStub.Calls, c => c.Name == nameof(ISessionManager.OnPlaybackStart)).Args[0]!;
         Assert.Null(refusal);
         Assert.Equal(new object?[] { LinkPolicy.ClientName, "9.9.9", LinkPlaybackSessions.DeviceIdFor(Peer(), "viewer-1"), "Peer (Android TV)", "1.2.3.4", _user }, activity);
-        Assert.Equal((_movie.Id, "session-here", _movie.Id.ToString("N"), 1234L, PlayMethod.DirectStream), (start.ItemId, start.SessionId, start.MediaSourceId, start.PositionTicks, start.PlayMethod));
+        Assert.Equal((_movie.Id, "session-here", _movie.Id.ToString("N"), 1234L, PlayMethod.Transcode), (start.ItemId, start.SessionId, start.MediaSourceId, start.PositionTicks, start.PlayMethod));
         Assert.IsType<LinkSessionController>(Assert.Single(_session.SessionControllers));
         Assert.Single(_managerStub.Calls, c => c.Name == nameof(ISessionManager.ReportCapabilities));
     }
