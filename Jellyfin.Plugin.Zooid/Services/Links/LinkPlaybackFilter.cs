@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data;
@@ -55,6 +56,12 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
     /// <summary>The request item that keeps the links granted at a play, so the response ties its play session to them.</summary>
     private const string GrantedLinks = "Zooid.Link.Granted";
+
+    /// <summary>The request item that marks a master playlist whose video comes from the source.</summary>
+    private const string SourceMaster = "Zooid.Link.SourceMaster";
+
+    /// <summary>The request item that keeps what a player asked, when only the source may transcode for its user.</summary>
+    private const string Offer = "Zooid.Link.Offer";
 
     private readonly ILibraryManager _libraryManager;
     private readonly ILinkRegistry _links;
@@ -193,6 +200,12 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     context.HttpContext.Items[RefusedVersions] = refused;
                 }
 
+                if (_transcoder is not null && RouteItemId(context) is { } askedId
+                    && LinkPlayOffer.For(context.ActionArguments, askedId, _services?.GetService<IUserManager>()?.GetUserById(userId.Value)) is { } offer)
+                {
+                    context.HttpContext.Items[Offer] = (offer, userId.Value);
+                }
+
                 if (Compatibility != LinkCompatibilityMode.Disabled)
                 {
                     context.HttpContext.Items[GrantedLinks] = (userId.Value, granted);
@@ -259,6 +272,20 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 return;
             }
 
+            if (_transcoder is not null && links[0].Link.IsSong == false
+                && context.ActionDescriptor is ControllerActionDescriptor { ControllerName: LinkTranscodes.Controller, ActionName: "GetMasterHlsVideoPlaylist" }
+                && (userId ?? SessionUser(context, links[0].Link)) is { } listed && _transcoder.OnlyTheSourceMay(links[0].Link, listed))
+            {
+                context.HttpContext.Items[SourceMaster] = true;
+            }
+            else if (controller is "Videos" && context.ActionDescriptor is ControllerActionDescriptor { ActionName: "GetVideoStream" or "GetVideoStreamByContainer" })
+            {
+                _logger.LogInformation(
+                    "Zooid transcode {Play}: the player asked for {Path} as one continuous stream and not HLS, which only this server can make, so this server's own ffmpeg runs",
+                    LinkTranscodes.NameOf(context.HttpContext.Request.Query["PlaySessionId"]),
+                    FormatUtilities.SanitizeForLog(links[0].Link.LinkPath));
+            }
+
             // A source sends its own subtitles and fonts, since taking one out here reads the whole film across the network.
             if (_tracks is not null
                 && SentWithoutAUser.Contains(controller, StringComparer.Ordinal)
@@ -282,6 +309,11 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         // A failure here must never break one of Jellyfin's own responses.
         try
         {
+            if (context.HttpContext.Items.ContainsKey(SourceMaster) && context.Result is FileContentResult { FileContents.Length: > 0 } master)
+            {
+                master.FileContents = Encoding.UTF8.GetBytes(LinkTranscodePlaylist.WithoutFormat(Encoding.UTF8.GetString(master.FileContents)));
+            }
+
             if (context.Result is ObjectResult { Value: { } value } result)
             {
                 // A lazy list would be rebuilt when written, losing the changes made here.
@@ -314,6 +346,18 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     && held is HashSet<Guid> refused)
                 {
                     playback.MediaSources = playback.MediaSources.Where(s => !Guid.TryParse(s?.Id, out var version) || !refused.Contains(version)).ToArray();
+                }
+
+                if (value is PlaybackInfoResponse { MediaSources: { } played } answer && context.HttpContext.Items.TryGetValue(Offer, out var kept)
+                    && kept is (LinkPlayOffer offer, Guid viewer))
+                {
+                    foreach (var source in played.Where(s => s is not null && TranscodedByItsSource(s, viewer)))
+                    {
+                        if (offer.Apply(source, answer.PlaySessionId, context.HttpContext, _services!, _logger))
+                        {
+                            _logger.LogInformation("Zooid transcode {Play}: this user may not transcode here, so the player is sent to the source's transcode", LinkTranscodes.NameOf(answer.PlaySessionId));
+                        }
+                    }
                 }
 
                 // A song plays only from the source that holds its address, which the player knows by the item's own ID.
@@ -359,6 +403,13 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
         await next().ConfigureAwait(false);
     }
+
+    /// <summary>Whether a media source is a link whose source transcodes it for a user.</summary>
+    private bool TranscodedByItsSource(MediaSourceInfo source, Guid userId)
+        => Guid.TryParse(source.Id, out var id)
+            && _libraryManager.GetItemById(id)?.Path is { } path
+            && _links.Find(path) is { IsSong: false } link
+            && _transcoder?.OnlyTheSourceMay(link, userId) == true;
 
     /// <summary>Whether a request names trickplay among the fields it wants.</summary>
     private static bool AsksForTrickplay(FilterContext context)

@@ -48,4 +48,19 @@ public sealed class LinkTranscodePlaylistTests
     [InlineData("#EXTM3U\nhls1/main/0.ts\n")]
     public void WithQuery_AnyOtherAddress_IsRefused(string? playlist)
         => Assert.Null(LinkTranscodePlaylist.WithQuery(playlist, "?ApiKey=mine"));
+
+    /// <summary>
+    /// A master playlist loses what it says the video is, and keeps its address, bandwidth, subtitles, and every other line.
+    /// True: a player takes the source's transcode whatever the file itself holds.
+    /// False: a browser with no HEVC would turn down H.264 that is labelled HEVC.
+    /// </summary>
+    [Fact]
+    public void WithoutFormat_LeavesOutTheVideosFormat()
+    {
+        const string Master = "#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=3000,AVERAGE-BANDWIDTH=3000,VIDEO-RANGE=PQ,CODECS=\"hvc1.2.4.L150,mp4a.40.2\",RESOLUTION=3840x2160,FRAME-RATE=24,SUBTITLES=\"subs\"\r\nmain.m3u8?VideoCodec=h264\r\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"hvc1\"\r\n#EXT-X-IMAGE-STREAM-INF:RESOLUTION=320x180";
+
+        Assert.Equal(
+            "#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=3000,AVERAGE-BANDWIDTH=3000,SUBTITLES=\"subs\"\r\nmain.m3u8?VideoCodec=h264\r\n#EXT-X-STREAM-INF:BANDWIDTH=1\r\n#EXT-X-IMAGE-STREAM-INF:RESOLUTION=320x180",
+            LinkTranscodePlaylist.WithoutFormat(Master));
+    }
 }

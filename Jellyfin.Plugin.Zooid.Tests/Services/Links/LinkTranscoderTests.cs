@@ -110,31 +110,83 @@ public sealed class LinkTranscoderTests : IDisposable
     }
 
     /// <summary>
-    /// A play is left to this server, with nothing asked of the source, when the source does not transcode, is down, the user may not transcode, or no play session is named.
+    /// A play is left to this server, with nothing asked of the source, when the source does not transcode, or no play session is named.
     /// True: every play the source cannot take still works as it does without it.
-    /// False: a source would be asked for what it never offered, or a user's own limits would be passed by.
+    /// False: a source would be asked for what it never offered, or a player's request would be mixed with another's.
     /// </summary>
     /// <param name="offered">Whether the source transcodes.</param>
-    /// <param name="down">Whether the source just failed to answer.</param>
-    /// <param name="mayTranscode">Whether the user may transcode here.</param>
     /// <param name="query">The player's query.</param>
     [Theory]
-    [InlineData(false, false, true, Player)]
-    [InlineData(true, true, true, Player)]
-    [InlineData(true, false, false, Player)]
-    [InlineData(true, false, true, "?VideoCodec=h264")]
-    public async Task AnswerAsync_CannotHandOver_IsLeftHere(bool offered, bool down, bool mayTranscode, string query)
+    [InlineData(false, Player)]
+    [InlineData(true, "?VideoCodec=h264")]
+    public async Task AnswerAsync_CannotHandOver_IsLeftHere(bool offered, string query)
     {
         _offered = offered;
+
+        Assert.Null(await Ask(LinkTranscodes.PlaylistAction, query));
+        Assert.Null(await Ask(LinkTranscodes.SegmentAction, query));
+        Assert.Empty(_asked);
+    }
+
+    /// <summary>
+    /// The source transcodes for a user who may not transcode here, and for a play that starts just after it failed to answer once.
+    /// True: transcoding can be off for every user here, and links still play.
+    /// False: this server would take the play over, then refuse it.
+    /// </summary>
+    /// <param name="mayTranscode">Whether the user may transcode here.</param>
+    /// <param name="down">Whether the source just failed to answer.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task AnswerAsync_OnlyTheSourceDecides(bool mayTranscode, bool down)
+    {
         _user.SetPermission(PermissionKind.EnableVideoPlaybackTranscoding, mayTranscode);
         if (down)
         {
             _health.Failed("a");
         }
 
-        Assert.Null(await Ask(LinkTranscodes.PlaylistAction, query));
-        Assert.Null(await Ask(LinkTranscodes.SegmentAction, query));
-        Assert.Empty(_asked);
+        Assert.IsType<ContentResult>(await Ask(LinkTranscodes.PlaylistAction, Player));
+        Assert.IsType<LinkRelayResult>(await Ask(LinkTranscodes.SegmentAction, Player));
+        Assert.False(_health.IsDown("a"));
+    }
+
+    /// <summary>
+    /// A source that cannot be reached partway through keeps the play, and so does one that fails for a user who may not transcode here.
+    /// True: the player asks again and the film goes on once the source is back.
+    /// False: an ffmpeg here would start on a film it cannot read, or one its user may not start.
+    /// </summary>
+    /// <param name="answer">The error the source answers with, or null when it cannot be reached.</param>
+    /// <param name="mayTranscode">Whether the user may transcode here.</param>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(HttpStatusCode.BadGateway, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    public async Task AnswerAsync_SourceAwayPartway_KeepsThePlay(HttpStatusCode? answer, bool mayTranscode)
+    {
+        _user.SetPermission(PermissionKind.EnableVideoPlaybackTranscoding, mayTranscode);
+        await Ask(LinkTranscodes.PlaylistAction, Player);
+        _source = _ => answer is not { } status ? throw new HttpRequestException("gone") : new HttpResponseMessage(status) { Content = new StringContent("no") };
+
+        Assert.Equal(503, Assert.IsType<StatusCodeResult>(await Ask(LinkTranscodes.SegmentAction, Player)).StatusCode);
+
+        _source = _ => Bytes("segment");
+        Assert.IsType<LinkRelayResult>(await Ask(LinkTranscodes.SegmentAction, Player));
+    }
+
+    /// <summary>
+    /// A playlist the source fails to give once is asked for again.
+    /// True: one bad gateway as a film starts costs a moment.
+    /// False: this server would transcode the whole film.
+    /// </summary>
+    [Fact]
+    public async Task AnswerAsync_PlaylistFailsOnce_IsAskedForAgain()
+    {
+        _source = _ => _asked.Count == 1 ? new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("no") } : ControllerTestHarness.Json(Playlist);
+
+        Assert.IsType<ContentResult>(await Ask(LinkTranscodes.PlaylistAction, Player));
+        Assert.Equal(2, _asked.Count);
     }
 
     /// <summary>
@@ -160,22 +212,20 @@ public sealed class LinkTranscoderTests : IDisposable
     }
 
     /// <summary>
-    /// A source that refuses the playlist, sends one with a strange address, or fails a segment hands the play back, and it stays here.
+    /// A source that refuses the playlist, sends one with a strange address, or refuses a segment hands the play back, and it stays here.
     /// True: a source that fails partway costs the viewer a segment's wait and no more.
     /// False: the play would end, or each segment would come from a different transcode.
     /// </summary>
     /// <param name="playlist">The source's playlist answer, or null for a good one.</param>
-    /// <param name="throws">Whether the source cannot be reached for a segment.</param>
     [Theory]
-    [InlineData("\"no\"", false)]
-    [InlineData("{\"Playlist\":\"#EXTM3U\\nhttp://example.invalid/0.ts\\n\"}", false)]
-    [InlineData(null, false)]
-    [InlineData(null, true)]
-    public async Task AnswerAsync_SourceFails_PlayStaysHere(string? playlist, bool throws)
+    [InlineData("\"no\"")]
+    [InlineData("{\"Playlist\":\"#EXTM3U\\nhttp://example.invalid/0.ts\\n\"}")]
+    [InlineData(null)]
+    public async Task AnswerAsync_SourceFails_PlayStaysHere(string? playlist)
     {
         _source = path => path.Contains("/Playlist?", StringComparison.Ordinal)
             ? ControllerTestHarness.Json(playlist ?? Playlist, playlist == "\"no\"" ? HttpStatusCode.Forbidden : HttpStatusCode.OK)
-            : throws ? throw new HttpRequestException("gone") : new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("no") };
+            : new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("no") };
 
         var listed = await Ask(LinkTranscodes.PlaylistAction, Player);
         var first = await Ask(LinkTranscodes.SegmentAction, Player);

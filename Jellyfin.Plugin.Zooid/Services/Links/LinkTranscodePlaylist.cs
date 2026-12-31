@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -66,11 +67,26 @@ public static partial class LinkTranscodePlaylist
         return written.ToString();
     }
 
+    /// <summary>
+    /// Leaves out of a master playlist what the video is said to be. For a user who may not transcode here Jellyfin writes the file's
+    /// own format there, and a player that cannot play that one would turn down the source's transcode unseen.
+    /// </summary>
+    /// <param name="playlist">Jellyfin's master playlist.</param>
+    /// <returns>The playlist, which plays the same.</returns>
+    public static string WithoutFormat(string playlist)
+    {
+        ArgumentNullException.ThrowIfNull(playlist);
+        return string.Join('\n', playlist.Split('\n').Select(line => line.StartsWith("#EXT-X-STREAM-INF:", StringComparison.Ordinal) ? Format().Replace(line, string.Empty).TrimEnd('\r', ',') + (line.EndsWith('\r') ? "\r" : string.Empty) : line));
+    }
+
     /// <summary>One segment's address with the query, or null when it is not a segment's address.</summary>
     private static string? Segment(string address, string start)
         => SegmentAddress().Match(address) is { Success: true } match
             ? $"{match.Groups["path"].Value}{start}{LinkTranscodeQuery.StartKey}={match.Groups["at"].Value}&{LinkTranscodeQuery.LengthKey}={match.Groups["for"].Value}"
             : null;
+
+    [GeneratedRegex("(?<=[:,])(?:CODECS|SUPPLEMENTAL-CODECS|VIDEO-RANGE|RESOLUTION|FRAME-RATE)=(?:\"[^\"]*\"|[^,\\r]*),?", RegexOptions.CultureInvariant)]
+    private static partial Regex Format();
 
     [GeneratedRegex(@"^(?<path>hls1/main/-?\d{1,9}\.(ts|mp4))\?(.*&)?runtimeTicks=(?<at>\d{1,19})&actualSegmentLengthTicks=(?<for>\d{1,19})$", RegexOptions.CultureInvariant)]
     private static partial Regex SegmentAddress();

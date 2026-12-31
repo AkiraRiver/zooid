@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -13,6 +14,8 @@ using MediaBrowser.Controller.MediaEncoding;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
@@ -39,6 +42,7 @@ public sealed class LinkTranscodes
     private readonly JellyfinActions _actions;
     private readonly IMediaSourceManager _mediaSources;
     private readonly ITranscodeManager _transcodes;
+    private readonly ILogger _logger;
 
     /// <summary>The transcode each player of a linking server watches now.</summary>
     private readonly ExpiringMap<string, string> _playing = new(MaxPlayers, TimeSpan.FromHours(6), comparer: StringComparer.Ordinal);
@@ -49,7 +53,8 @@ public sealed class LinkTranscodes
     /// <param name="actions">Runs Jellyfin's HLS actions.</param>
     /// <param name="mediaSources">Reads the item's tracks.</param>
     /// <param name="transcodes">Keeps and ends the transcodes they start.</param>
-    public LinkTranscodes(JellyfinActions actions, IMediaSourceManager mediaSources, ITranscodeManager transcodes)
+    /// <param name="logger">Writes log entries, or null for none.</param>
+    public LinkTranscodes(JellyfinActions actions, IMediaSourceManager mediaSources, ITranscodeManager transcodes, ILogger<LinkTranscodes>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(mediaSources);
@@ -57,7 +62,14 @@ public sealed class LinkTranscodes
         _actions = actions;
         _mediaSources = mediaSources;
         _transcodes = transcodes;
+        _logger = logger ?? NullLogger<LinkTranscodes>.Instance;
     }
+
+    /// <summary>The short name both servers' logs give one play, so its lines can be found on each.</summary>
+    /// <param name="playSessionId">The play session on the linking server.</param>
+    /// <returns>The first characters of the ID, or a dash for none.</returns>
+    public static string NameOf(string? playSessionId)
+        => string.IsNullOrEmpty(playSessionId) ? "-" : FormatUtilities.SanitizeForLog(playSessionId.Length > 8 ? playSessionId[..8] : playSessionId);
 
     /// <summary>
     /// The play session a transcode runs under here. Jellyfin reuses the file of a play session it knows, so the ID is bound to
@@ -120,6 +132,7 @@ public sealed class LinkTranscodes
     {
         ArgumentNullException.ThrowIfNull(context);
         var number = segmentId.ToString(CultureInfo.InvariantCulture);
+        var name = NameOf(context.Request.Query["session"]);
         var values = new RouteValueDictionary { ["playlistId"] = "main", ["segmentId"] = number, ["container"] = container };
         var original = context.Response.Body;
         using var throttled = speed is null ? null : new ThrottledWriteStream(original, speed);
@@ -130,7 +143,28 @@ public sealed class LinkTranscodes
                 context.Response.Body = throttled;
             }
 
-            return await RunAsync(context, SegmentAction, itemId, $"hls1/main/{number}.{container}", values, session, playsAs).ConfigureAwait(false);
+            var running = _transcodes.GetTranscodingJob(session) is not null;
+            var asked = Stopwatch.GetTimestamp();
+            var written = await RunAsync(context, SegmentAction, itemId, $"hls1/main/{number}.{container}", values, session, playsAs).ConfigureAwait(false);
+            var took = (long)Stopwatch.GetElapsedTime(asked).TotalMilliseconds;
+            if (written && context.Response.StatusCode < StatusCodes.Status400BadRequest)
+            {
+                if (!running)
+                {
+                    _logger.LogInformation("Zooid transcode {Play}: ffmpeg runs, and part {Segment} was ready and sent in {Ms} ms", name, segmentId, took);
+                }
+            }
+            else if (!context.RequestAborted.IsCancellationRequested)
+            {
+                _logger.LogWarning("Zooid transcode {Play}: part {Segment} was not made, status {Status} after {Ms} ms. The newest FFmpeg log in this folder says why when ffmpeg failed", name, segmentId, context.Response.StatusCode, took);
+            }
+
+            return written;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !context.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Zooid transcode {Play}: part {Segment} failed. The newest FFmpeg log in this folder says why when ffmpeg failed", name, segmentId);
+            throw;
         }
         finally
         {
@@ -163,6 +197,7 @@ public sealed class LinkTranscodes
         if (report.Event == LinkPlaybackEvent.Stop)
         {
             await _transcodes.KillTranscodingJobs(DeviceFor(session), session, _ => true).ConfigureAwait(false);
+            _logger.LogInformation("Zooid transcode {Play}: ended, since the player stopped", NameOf(report.PlaySessionId));
             return;
         }
 
@@ -195,6 +230,7 @@ public sealed class LinkTranscodes
         if (left is not null && _transcodes.GetTranscodingJob(session) is not null && _transcodes.GetTranscodingJob(left) is not null)
         {
             await _transcodes.KillTranscodingJobs(DeviceFor(left), left, _ => true).ConfigureAwait(false);
+            _logger.LogInformation("Zooid transcode {Play}: started in place of another by the same player, which ended", NameOf(report.PlaySessionId));
         }
     }
 

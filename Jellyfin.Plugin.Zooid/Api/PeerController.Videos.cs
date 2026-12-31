@@ -54,7 +54,20 @@ public partial class PeerController
             return refusal!;
         }
 
+        var play = LinkTranscodes.NameOf(session);
+        _logger.LogInformation(
+            "Zooid transcode {Play}: '{Server}' asks this server to transcode item {ItemId} to {Video} and {Audio}",
+            play,
+            FormatUtilities.SanitizeForLog(peer.DisplayName),
+            itemId,
+            FormatUtilities.SanitizeForLog(Request.Query["VideoCodec"].ToString(), 40),
+            FormatUtilities.SanitizeForLog(Request.Query["AudioCodec"].ToString(), 40));
         var playlist = await transcodes.PlaylistAsync(HttpContext, itemId, LinkTranscodes.SessionFor(peer, viewerId!, itemId, session!), ZooidCaller.PlaysAs(HttpContext)).ConfigureAwait(false);
+        if (playlist is null)
+        {
+            _logger.LogWarning("Zooid transcode {Play}: Jellyfin gave no playlist for item {ItemId}", play, itemId);
+        }
+
         return playlist is null
             ? StatusCode(StatusCodes.Status501NotImplemented, ReasonText.Of(TranslationKeys.LinkTranscodeFailed))
             : Ok(new PeerTranscodePlaylist { Playlist = playlist });
@@ -279,7 +292,7 @@ public partial class PeerController
             return (peer, null);
         }
 
-        _logger.LogWarning("Refused to transcode a link for '{Server}': {Reason}", FormatUtilities.SanitizeForLog(peer.DisplayName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
+        _logger.LogWarning("Zooid transcode {Play}: refused for '{Server}': {Reason}", LinkTranscodes.NameOf(session), FormatUtilities.SanitizeForLog(peer.DisplayName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
         return (null, StatusCode(StatusCodes.Status403Forbidden, reason));
     }
 }

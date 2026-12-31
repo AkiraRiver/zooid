@@ -96,16 +96,18 @@ With **Transcode for links** on, which is the default, the source reads the file
 The switch is on the source, under **Allow linking** on the connection for the linking server. There is nothing to set on the linking server. It learns that the source transcodes when a viewer presses play, and the player still talks only to the linking server.
 
 * **The source's settings apply.** It uses its own ffmpeg, hardware acceleration, and encoding settings from **Dashboard > Playback**.
-* **Both servers' rules apply.** The viewer needs permission to transcode video on the linking server, and the **Plays as** user needs it on the source.
+* **The source's rules apply.** The **Plays as** user needs permission to transcode video there. The viewer needs none on the linking server, so transcoding can be turned off for its users and links still play.
 * **The stream limits and link speed apply**, as for any link stream.
 * **It covers HLS**, which Jellyfin's own apps use to transcode, whether the video is transcoded or copied into another container.
 * **It ends with the playback.** A stop report ends the transcode on the source, and so does a new one for the same player, as after a change of quality. One with no request and no report from the app ends after a minute.
 * **Both dashboards show it as a transcode**, though the ffmpeg runs on the source alone.
 
-The linking server transcodes the play itself, as it does with the switch off, in these cases:
+A short failure of the source does not move the play. The linking server asks again, then tells the player to, and never starts an ffmpeg of its own for a source it cannot reach partway through.
+
+The linking server transcodes the play itself, as it does with the switch off, in the cases below. It does so only for a viewer who may transcode video on it.
 
 * The file is in the link cache.
-* The source fails or refuses the transcode, before or partway through a play. The linking server's log says why.
+* The source refuses the transcode, its ffmpeg fails, or it cannot be reached as the play starts. The linking server's log says why.
 * A subtitle file beside the link must be burned in, since the source may not have it. Subtitles inside the file are burned in on the source.
 * The player asks for one continuous transcoded file rather than HLS.
 
@@ -416,6 +418,17 @@ The link cache logs why a file was not cached:
 | Did not cache *file* (*size*): the link cache has no room for it | The file is larger than **Cache size**, or what is left may not be dropped |
 | Did not cache *file*: '*server*' answered *status* | The source refused the download, such as with linking off, or was already sending two |
 | Did not cache *file*: what '*server*' sent was not the size of the file, or the file changed there meanwhile | The download was cut short or the file differs. It is tried again when next queued |
+
+### Finding a Transcode in the Logs
+
+Both servers log each transcode of a link under one name. Open **Dashboard > Logs**, take the newest `log_` file on each server, and search for `Zooid transcode`. The word after it is the play, such as `Zooid transcode 1a2b3c4d`, and is the same on both servers.
+
+| Server | A play that works logs |
+| :--- | :--- |
+| The linking server | What the player needs and why, that the source transcodes it, how long the first part took, and that the player stopped |
+| The source | Which server asks for which item, that ffmpeg runs, and that it ended |
+
+A warning names the server and the reason. When the source has no line for a play, the request never reached it, so look at its address and any proxy in front of it. When the source says ffmpeg failed, its newest `FFmpeg` log says why.
 
 ## Limitations
 
