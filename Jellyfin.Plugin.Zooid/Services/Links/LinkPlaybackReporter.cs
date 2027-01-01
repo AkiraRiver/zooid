@@ -336,6 +336,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
             var userId = e.Users?.FirstOrDefault()?.Id;
             var route = LinkFallback.ReportedTo(link, userId is { } user ? _grants.RouteFor(link.LinkId, user) : null);
             var server = _configManager.Configuration.FindServer(route.ServerKey);
+            var shown = _transcoder?.ShownFor(e.PlaySessionId);
             _queue.Writer.TryWrite((link, route, new PeerPlaybackReport
             {
                 Event = kind,
@@ -345,7 +346,10 @@ public sealed class LinkPlaybackReporter : BackgroundService
                 PlaySessionId = string.IsNullOrEmpty(e.PlaySessionId) ? known : e.PlaySessionId,
                 PositionTicks = e.PlaybackPositionTicks,
                 IsPaused = e.IsPaused,
-                PlayMethod = _transcoder?.ShownFor(e.PlaySessionId) is null ? ReportedMethod(e.Session?.PlayState?.PlayMethod?.ToString()) : nameof(PlayMethod.Transcode),
+                PlayMethod = shown is null ? ReportedMethod(e.Session?.PlayState?.PlayMethod?.ToString()) : nameof(PlayMethod.Transcode),
+                VideoCodec = shown?.VideoCodec,
+                AudioCodec = shown?.AudioCodec,
+                TranscodeReasons = shown?.TranscodeReasons.ToString(),
                 ClientType = e.ClientName
             }, 0));
         }

@@ -9,13 +9,15 @@ using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
-using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -33,6 +35,7 @@ public sealed class LinkPlaybackSessions
     private readonly CatalogService _catalog;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ILogger<LinkSessionController> _controllerLogger;
+    private readonly LinkTranscodes? _transcodes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkPlaybackSessions"/> class.
@@ -43,14 +46,17 @@ public sealed class LinkPlaybackSessions
     /// <param name="catalog">Knows which libraries each connection is offered, and its Plays as user.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="controllerLogger">Writes log entries for the sessions and their controllers.</param>
+    /// <param name="transcodes">Tells what ffmpeg does for a play, or null.</param>
     public LinkPlaybackSessions(
         ISessionManager sessionManager,
         ILibraryManager libraryManager,
         IUserManager userManager,
         CatalogService catalog,
         IPluginConfigurationManager configManager,
-        ILogger<LinkSessionController> controllerLogger)
+        ILogger<LinkSessionController> controllerLogger,
+        LinkTranscodes? transcodes = null)
     {
+        _transcodes = transcodes;
         _controllerLogger = controllerLogger;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
@@ -136,6 +142,11 @@ public sealed class LinkPlaybackSessions
         var method = string.Equals(report.PlayMethod, nameof(PlayMethod.Transcode), StringComparison.OrdinalIgnoreCase)
             ? PlayMethod.Transcode
             : Enum.Parse<PlayMethod>(LinkPlaybackReporter.ReportedMethod(report.PlayMethod));
+        if (method == PlayMethod.Transcode && report.Event != LinkPlaybackEvent.Stop)
+        {
+            ShowTranscode(session, item, peer, report);
+        }
+
         switch (report.Event)
         {
             case LinkPlaybackEvent.Start:
@@ -195,6 +206,26 @@ public sealed class LinkPlaybackSessions
 
         return null;
     }
+
+    /// <summary>
+    /// Shows what this server's ffmpeg does on the viewer's session. Jellyfin reports it to the session of the device that asked, and a
+    /// linking server's player has none here.
+    /// </summary>
+    private void ShowTranscode(SessionInfo session, BaseItem item, SourceServer peer, PeerPlaybackReport report)
+    {
+        var asked = new TranscodingInfo
+        {
+            VideoCodec = CodecName(report.VideoCodec) ?? session.TranscodingInfo?.VideoCodec,
+            AudioCodec = CodecName(report.AudioCodec) ?? session.TranscodingInfo?.AudioCodec,
+            TranscodeReasons = LinkTranscodeState.Reasons(report.TranscodeReasons, true)
+        };
+        var state = _transcodes?.StateOf(peer, report);
+        var video = state?.CopiesVideo == true ? item.GetMediaStreams().FirstOrDefault(stream => stream.Type == MediaStreamType.Video) : null;
+        session.TranscodingInfo = state?.Over(asked, video, null) ?? asked;
+    }
+
+    private static string? CodecName(string? name)
+        => name is { Length: > 0 and <= 20 } && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.') ? name : null;
 
     /// <summary>
     /// Stops playback with no report for <see cref="LinkSessionController.ActiveFor"/>, which keeps played

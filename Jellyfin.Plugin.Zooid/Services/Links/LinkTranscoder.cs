@@ -54,6 +54,12 @@ public sealed class LinkTranscoder
     /// <summary>The play sessions that stopped a moment ago.</summary>
     private readonly ExpiringMap<string, bool> _ended = new(MaxPlays, TimeSpan.FromSeconds(10), comparer: StringComparer.Ordinal);
 
+    /// <summary>How soon a player asks for a transcode when direct play fails.</summary>
+    private static readonly TimeSpan DirectFailsWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>When each viewer first asked for a link's file as it is, which is not moved by the requests that follow.</summary>
+    private readonly ExpiringMap<string, long> _direct = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
+
     /// <summary>When each play that has no part yet was asked for.</summary>
     private readonly ExpiringMap<string, long> _waiting = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
 
@@ -128,6 +134,31 @@ public sealed class LinkTranscoder
     /// <returns>What the dashboard shows of the transcode, or null.</returns>
     public TranscodingInfo? ShownFor(string? playSessionId)
         => !string.IsNullOrEmpty(playSessionId) && _shown.TryGet(playSessionId, out var info) ? info : null;
+
+    /// <summary>Notes that a player asked for a link's file as it is, so a transcode right after it is known to follow a failure.</summary>
+    /// <param name="link">The link.</param>
+    /// <param name="userId">The user playing it.</param>
+    public void PlaysDirectly(LinkEntry link, Guid userId)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        var key = DirectKey(link, userId);
+        if (!_direct.TryGet(key, out _))
+        {
+            _direct.Set(key, Stopwatch.GetTimestamp());
+        }
+    }
+
+    /// <summary>Forgets that a player asked for a link's file as it is, since a new play begins.</summary>
+    /// <param name="link">The link.</param>
+    /// <param name="userId">The user playing it.</param>
+    public void Begins(LinkEntry link, Guid userId)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        if (_direct.TryGet(DirectKey(link, userId), out var at) && Stopwatch.GetElapsedTime(at) >= DirectFailsWithin)
+        {
+            _direct.Remove(DirectKey(link, userId));
+        }
+    }
 
     /// <summary>Whether a source transcodes a link for a user who may not transcode here.</summary>
     /// <param name="link">The link.</param>
@@ -206,7 +237,7 @@ public sealed class LinkTranscoder
         }
 
         var asked = Stopwatch.GetTimestamp();
-        var shown = Describe(http.Request.Query);
+        var shown = Describe(http.Request.Query, versionId, link, userId);
         _logger.LogInformation(
             "Zooid transcode {Play}: a player needs {Path} as {Video} and {Audio} at {Bitrate} bit/s, since {Reasons}. Asking '{Server}'",
             LinkTranscodes.NameOf(playSession),
@@ -293,7 +324,8 @@ public sealed class LinkTranscoder
             if (response.IsSuccessStatusCode)
             {
                 _plays.Set(play, route);
-                _shown.Set(playSession, ShownFor(playSession) ?? Describe(http.Request.Query));
+                var state = response.Headers.TryGetValues(LinkTranscodeState.Header, out var told) ? LinkTranscodeState.Parse(told.FirstOrDefault()) : null;
+                _shown.Set(playSession, Describe(http.Request.Query, versionId, link, userId, ShownFor(playSession), state));
                 if (_waiting.TryGet(playSession, out var since))
                 {
                     _waiting.Remove(playSession);
@@ -447,25 +479,18 @@ public sealed class LinkTranscoder
         _shown.Remove(playSession);
     }
 
-    /// <summary>What a player asked for, as the dashboard shows a transcode. The first codec named is the one Jellyfin picks to encode.</summary>
-    private static TranscodingInfo Describe(IQueryCollection query)
+    /// <summary>What a player asked for, and with a segment what the source's ffmpeg makes of it, as the dashboard shows it.</summary>
+    private TranscodingInfo Describe(IQueryCollection query, Guid versionId, LinkEntry link, Guid userId, TranscodingInfo? before = null, LinkTranscodeState? state = null)
     {
-        int? video = Number("VideoBitrate"), audio = Number("AudioBitrate");
-        return new TranscodingInfo
-        {
-            VideoCodec = First("VideoCodec"),
-            AudioCodec = First("AudioCodec"),
-            Container = First("SegmentContainer"),
-            Bitrate = video is null && audio is null ? null : (video ?? 0) + (audio ?? 0),
-            Width = Number("MaxWidth") ?? Number("Width"),
-            Height = Number("MaxHeight") ?? Number("Height"),
-            AudioChannels = Number("TranscodingMaxAudioChannels"),
-            TranscodeReasons = Enum.TryParse<TranscodeReason>(query["TranscodeReasons"].ToString(), true, out var reasons) ? reasons : default
-        };
-
-        string? First(string name) => query[name].ToString().Split(',')[0] is { Length: > 0 } value ? value : null;
-        int? Number(string name) => int.TryParse(query[name].ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
+        var streams = _services.GetService<IMediaSourceManager>()?.GetMediaStreams(versionId) ?? Array.Empty<MediaStream>();
+        var video = streams.FirstOrDefault(stream => stream.Type == MediaStreamType.Video);
+        var picked = int.TryParse(query["AudioStreamIndex"].ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : -1;
+        var audio = streams.FirstOrDefault(stream => stream.Type == MediaStreamType.Audio && stream.Index == picked) ?? streams.FirstOrDefault(stream => stream.Type == MediaStreamType.Audio);
+        var shown = before ?? LinkTranscodeState.Asked(query, video, audio, _direct.TryGet(DirectKey(link, userId), out var at) && Stopwatch.GetElapsedTime(at) < DirectFailsWithin);
+        return state?.Over(shown, video, audio) ?? shown;
     }
+
+    private static string DirectKey(LinkEntry link, Guid userId) => link.LinkId + "|" + userId.ToString("N");
 
     /// <summary>Whether a user may transcode on this server, which Jellyfin checks as its own ffmpeg starts.</summary>
     private bool MayTranscode(Guid userId)

@@ -179,6 +179,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     if (choices[i].Route is { } route)
                     {
                         _grants.Grant(links[i].Link.LinkId, userId.Value, route, links[i].Link.IsSong);
+                        _transcoder?.Begins(links[i].Link, userId.Value);
                         granted.Add(links[i].Link.LinkId);
                     }
                     else
@@ -236,6 +237,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 _grants.Refresh(links[0].Link.LinkId, sessionUser);
                 if (StreamsHere(context, controller))
                 {
+                    _transcoder?.PlaysDirectly(links[0].Link, sessionUser);
                     context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(sessionUser, false, _grants.RouteFor(links[0].Link.LinkId, sessionUser)));
                     return;
                 }
@@ -257,6 +259,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             }
             else if (StreamsHere(context, controller))
             {
+                _transcoder?.PlaysDirectly(links[0].Link, streaming);
+
                 // Streaming here names the user, which the link's own address cannot.
                 context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(streaming, false, _grants.RouteFor(links[0].Link.LinkId, streaming)));
                 return;

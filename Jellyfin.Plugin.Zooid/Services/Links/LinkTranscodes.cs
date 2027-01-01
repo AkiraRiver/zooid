@@ -65,6 +65,19 @@ public sealed class LinkTranscodes
         _logger = logger ?? NullLogger<LinkTranscodes>.Instance;
     }
 
+    /// <summary>What ffmpeg does here for the play a report names.</summary>
+    /// <param name="peer">The linking server.</param>
+    /// <param name="report">The playback report.</param>
+    /// <returns>The state, or null when nothing runs for it.</returns>
+    public LinkTranscodeState? StateOf(SourceServer peer, PeerPlaybackReport report)
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        ArgumentNullException.ThrowIfNull(report);
+        return !string.IsNullOrEmpty(report.PlaySessionId) && !string.IsNullOrEmpty(report.ViewerId) && Guid.TryParse(report.ItemId, out var itemId)
+            ? LinkTranscodeState.Of(_transcodes.GetTranscodingJob(SessionFor(peer, report.ViewerId, itemId, report.PlaySessionId)))
+            : null;
+    }
+
     /// <summary>The short name both servers' logs give one play, so its lines can be found on each.</summary>
     /// <param name="playSessionId">The play session on the linking server.</param>
     /// <returns>The first characters of the ID, or a dash for none.</returns>
@@ -143,6 +156,15 @@ public sealed class LinkTranscodes
                 context.Response.Body = throttled;
             }
 
+            context.Response.OnStarting(() =>
+            {
+                if (LinkTranscodeState.Of(_transcodes.GetTranscodingJob(session)) is { } state)
+                {
+                    context.Response.Headers[LinkTranscodeState.Header] = state.Write();
+                }
+
+                return Task.CompletedTask;
+            });
             var running = _transcodes.GetTranscodingJob(session) is not null;
             var asked = Stopwatch.GetTimestamp();
             var written = await RunAsync(context, SegmentAction, itemId, $"hls1/main/{number}.{container}", values, session, playsAs).ConfigureAwait(false);

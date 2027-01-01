@@ -100,7 +100,7 @@ The switch is on the source, under **Allow linking** on the connection for the l
 * **The stream limits and link speed apply**, as for any link stream.
 * **It covers HLS**, which Jellyfin's own apps use to transcode, whether the video is transcoded or copied into another container.
 * **It ends with the playback.** A stop report ends the transcode on the source, and so does a new one for the same player, as after a change of quality. One with no request and no report from the app ends after a minute.
-* **Both dashboards show it as a transcode**, though the ffmpeg runs on the source alone.
+* **Both dashboards show it as it is**, though the ffmpeg runs on the source alone. They show the codecs, the speed, the progress, and the hardware of the source's ffmpeg, and call a play whose video is only copied direct streaming. Jellyfin names an error starting direct playback beside many other reasons, as when a viewer picks a lower quality. That one shows only when the player tried direct play and then asked for a transcode.
 
 A short failure of the source does not move the play. The linking server asks again, then tells the player to, and never starts an ffmpeg of its own for a source it cannot reach partway through.
 

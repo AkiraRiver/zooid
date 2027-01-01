@@ -27,6 +27,15 @@ public class PeerPlaybackReport
     /// <summary>Gets or sets how the client plays it: DirectPlay, DirectStream, or Transcode.</summary>
     public string? PlayMethod { get; set; }
 
+    /// <summary>Gets or sets the video codec a transcode on the source sends, or null when it runs none.</summary>
+    public string? VideoCodec { get; set; }
+
+    /// <summary>Gets or sets the audio codec a transcode on the source sends, or null when it runs none.</summary>
+    public string? AudioCodec { get; set; }
+
+    /// <summary>Gets or sets why the source transcodes, as Jellyfin names the reasons, or null.</summary>
+    public string? TranscodeReasons { get; set; }
+
     /// <summary>Gets or sets the kind of client playing it on the reporting server, such as Android TV.</summary>
     public string? ClientType { get; set; }
 }
