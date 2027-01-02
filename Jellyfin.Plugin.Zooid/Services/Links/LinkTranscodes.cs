@@ -117,6 +117,7 @@ public sealed class LinkTranscodes
             if (!await RunAsync(context, PlaylistAction, itemId, "main.m3u8", new RouteValueDictionary(), session, playsAs).ConfigureAwait(false)
                 || response.StatusCode != StatusCodes.Status200OK)
             {
+                _logger.LogWarning("Zooid transcode {Play}: no playlist ({Status})", NameOf(context.Request.Query["session"]), response.StatusCode);
                 return null;
             }
         }
@@ -173,19 +174,19 @@ public sealed class LinkTranscodes
             {
                 if (!running)
                 {
-                    _logger.LogInformation("Zooid transcode {Play}: ffmpeg runs, and part {Segment} was ready and sent in {Ms} ms", name, segmentId, took);
+                    _logger.LogInformation("Zooid transcode {Play}: started ({Ms} ms)", name, took);
                 }
             }
             else if (!context.RequestAborted.IsCancellationRequested)
             {
-                _logger.LogWarning("Zooid transcode {Play}: part {Segment} was not made, status {Status} after {Ms} ms. The newest FFmpeg log in this folder says why when ffmpeg failed", name, segmentId, context.Response.StatusCode, took);
+                _logger.LogWarning("Zooid transcode {Play}: part {Segment} failed ({Status}), see the newest FFmpeg log", name, segmentId, context.Response.StatusCode);
             }
 
             return written;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !context.RequestAborted.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Zooid transcode {Play}: part {Segment} failed. The newest FFmpeg log in this folder says why when ffmpeg failed", name, segmentId);
+            _logger.LogWarning("Zooid transcode {Play}: part {Segment} failed ({Reason}), see the newest FFmpeg log", name, segmentId, FormatUtilities.SanitizeForLog(ex.Message, 100));
             throw;
         }
         finally
@@ -219,7 +220,7 @@ public sealed class LinkTranscodes
         if (report.Event == LinkPlaybackEvent.Stop)
         {
             await _transcodes.KillTranscodingJobs(DeviceFor(session), session, _ => true).ConfigureAwait(false);
-            _logger.LogInformation("Zooid transcode {Play}: ended, since the player stopped", NameOf(report.PlaySessionId));
+            _logger.LogInformation("Zooid transcode {Play}: stopped", NameOf(report.PlaySessionId));
             return;
         }
 
@@ -252,7 +253,7 @@ public sealed class LinkTranscodes
         if (left is not null && _transcodes.GetTranscodingJob(session) is not null && _transcodes.GetTranscodingJob(left) is not null)
         {
             await _transcodes.KillTranscodingJobs(DeviceFor(left), left, _ => true).ConfigureAwait(false);
-            _logger.LogInformation("Zooid transcode {Play}: started in place of another by the same player, which ended", NameOf(report.PlaySessionId));
+            _logger.LogInformation("Zooid transcode {Play}: replaced the player's last one", NameOf(report.PlaySessionId));
         }
     }
 
@@ -279,6 +280,12 @@ public sealed class LinkTranscodes
         // The linking server names each track by its place inside the file.
         foreach (var name in LinkTranscodeQuery.Tracks.Where(query.ContainsKey))
         {
+            if (name == "SubtitleStreamIndex" && LinkTracks.FindBeside(_mediaSources.GetMediaStreams(itemId), query[name]) is { } beside)
+            {
+                query[name] = beside.ToString(CultureInfo.InvariantCulture);
+                continue;
+            }
+
             if (!int.TryParse(query[name], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var place))
             {
                 return false;

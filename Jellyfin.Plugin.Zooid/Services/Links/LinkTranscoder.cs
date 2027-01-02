@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -43,10 +44,12 @@ public sealed class LinkTranscoder
     private readonly ILinkAccess _access;
     private readonly LinkGrants _grants;
     private readonly LinkHealth _health;
-    private readonly LinkCache? _cache;
     private readonly IServiceProvider _services;
     private readonly ILogger<LinkTranscoder> _logger;
     private readonly ExpiringMap<string, LinkRoute> _plays = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
+
+    /// <summary>The plays this server transcodes itself, so each of their segments comes from the same transcode.</summary>
+    private readonly ExpiringMap<string, bool> _here = new(MaxPlays, PlayLife, comparer: StringComparer.Ordinal);
 
     /// <summary>The waits before a source that failed is asked again.</summary>
     private static readonly TimeSpan[] Waits = { TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1500) };
@@ -76,8 +79,7 @@ public sealed class LinkTranscoder
     /// <param name="health">Remembers which servers did not answer.</param>
     /// <param name="services">Resolves the user and media source managers on demand.</param>
     /// <param name="logger">Writes log entries.</param>
-    /// <param name="cache">The link cache, whose files are transcoded here, or null.</param>
-    public LinkTranscoder(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILinkAccess access, LinkGrants grants, LinkHealth health, IServiceProvider services, ILogger<LinkTranscoder> logger, LinkCache? cache = null)
+    public LinkTranscoder(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILinkAccess access, LinkGrants grants, LinkHealth health, IServiceProvider services, ILogger<LinkTranscoder> logger)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
@@ -93,7 +95,6 @@ public sealed class LinkTranscoder
         _health = health;
         _services = services;
         _logger = logger;
-        _cache = cache;
     }
 
     /// <summary>Gets how long a play is remembered after its last segment, so one paused for hours goes on from the same source.</summary>
@@ -114,7 +115,7 @@ public sealed class LinkTranscoder
             _ended.Set(playSessionId, true);
             if (_shown.TryGet(playSessionId, out _))
             {
-                _logger.LogInformation("Zooid transcode {Play}: the player stopped", LinkTranscodes.NameOf(playSessionId));
+                _logger.LogInformation("Zooid transcode {Play}: stopped", LinkTranscodes.NameOf(playSessionId));
             }
         }
     }
@@ -182,6 +183,11 @@ public sealed class LinkTranscoder
         ArgumentNullException.ThrowIfNull(link);
         var action = (context.ActionDescriptor as ControllerActionDescriptor)?.ActionName;
         var playSession = context.HttpContext.Request.Query["PlaySessionId"].ToString();
+        if (playSession.Length == 0)
+        {
+            playSession = context.HttpContext.Request.Query["DeviceId"].ToString();
+        }
+
         if (playSession.Length == 0 || action is not (LinkTranscodes.PlaylistAction or LinkTranscodes.SegmentAction))
         {
             return null;
@@ -205,53 +211,38 @@ public sealed class LinkTranscoder
     private async Task<IActionResult?> PlaylistAsync(HttpContext http, string play, string playSession, Guid versionId, LinkEntry link, Guid userId)
     {
         Forget(play, playSession);
+        _here.Remove(play);
         GoesOn(playSession);
-
-        // A holder has no library to transcode from, so the link's own server is asked in its place.
-        var granted = _grants.RouteFor(link.LinkId, userId);
-        var route = LinkFallback.ReportedTo(link, granted);
-        var mayHere = MayTranscode(userId);
-        var standIn = granted is not null && granted.ServerKey != route.ServerKey;
-
-        // A user who may not transcode here still may on the source, whose own rules decide that.
-        if (mayHere && (_cache?.Holds(link.LinkId) == true || (standIn && _health.IsDown(route.ServerKey))))
+        var (server, route) = SourceOf(link, userId);
+        if (server is null || LinkViewer.IdFor(server, userId) is not { } viewer)
         {
-            return null;
-        }
-
-        if (ServerFor(route) is not { } server || LinkViewer.IdFor(server, userId) is not { } viewer)
-        {
-            return null;
+            return Here(play, link, playSession, server?.DisplayName, "is off");
         }
 
         if (!_access.AllowsTranscoding(route.ServerKey))
         {
-            LeftHere(server, link, playSession, "it does not transcode for this server. Check Transcode for links on its connection, and that its Plays as user may transcode video", mayHere);
-            return null;
+            return Here(play, link, playSession, server.DisplayName, "has Transcode for links off, or its Plays as user may not transcode");
+        }
+
+        // A holder stands in for a server that is down, and only streams, so this server transcodes what it sends.
+        if (_grants.RouteFor(link.LinkId, userId) is { } granted && granted.ServerKey != route.ServerKey && _health.IsDown(route.ServerKey))
+        {
+            return Here(play, link, playSession, server.DisplayName, "is down");
         }
 
         if (Shape(http.Request.Query, versionId, LinkTranscodeQuery.StartKey, LinkTranscodeQuery.LengthKey) is not { } values)
         {
-            LeftHere(server, link, playSession, "the player picked an audio file beside the link, or a subtitle file beside it to burn in, and only this server has those", mayHere);
-            return null;
+            return Here(play, link, playSession, server.DisplayName, "does not have the track picked");
         }
 
+        _logger.LogInformation("Zooid transcode {Play}: asking '{Server}' for {File}", LinkTranscodes.NameOf(playSession), FormatUtilities.SanitizeForLog(server.DisplayName), FileOf(link));
         var asked = Stopwatch.GetTimestamp();
         var shown = Describe(http.Request.Query, versionId, link, userId);
-        _logger.LogInformation(
-            "Zooid transcode {Play}: a player needs {Path} as {Video} and {Audio} at {Bitrate} bit/s, since {Reasons}. Asking '{Server}'",
-            LinkTranscodes.NameOf(playSession),
-            FormatUtilities.SanitizeForLog(link.LinkPath),
-            FormatUtilities.SanitizeForLog(shown.VideoCodec, 20),
-            FormatUtilities.SanitizeForLog(shown.AudioCodec, 20),
-            shown.Bitrate,
-            shown.TranscodeReasons,
-            FormatUtilities.SanitizeForLog(server.DisplayName));
         using var client = _clientFactory.Create(server);
         for (var attempt = 0; ; attempt++)
         {
             string why;
-            var again = false;
+            bool again;
             try
             {
                 var (status, playlist, body) = await client.GetTranscodePlaylistAsync(route.ItemId, viewer, playSession, values, http.RequestAborted).ConfigureAwait(false);
@@ -261,27 +252,29 @@ public sealed class LinkTranscoder
                     _plays.Set(play, route);
                     _shown.Set(playSession, shown);
                     _waiting.Set(playSession, asked);
-                    _logger.LogInformation("Zooid transcode {Play}: '{Server}' transcodes it, and its playlist came in {Ms} ms", LinkTranscodes.NameOf(playSession), FormatUtilities.SanitizeForLog(server.DisplayName), (long)Stopwatch.GetElapsedTime(asked).TotalMilliseconds);
                     return new ContentResult { Content = dressed, ContentType = MimeTypes.GetMimeType("playlist.m3u8"), StatusCode = StatusCodes.Status200OK };
                 }
 
                 again = Troubled(status);
-                why = $"{status} {ReasonText.English(ReasonText.FromBody(body))}";
+                why = Answered(status, body);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 again = true;
-                why = ex.Message;
+                why = "did not answer";
+                _logger.LogDebug(ex, "No transcode playlist from '{Server}'", FormatUtilities.SanitizeForLog(server.DisplayName));
             }
 
-            if (!again || attempt >= Waits.Length)
+            if (!again)
             {
-                if (again)
-                {
-                    _health.Failed(server.Key);
-                }
+                return Here(play, link, playSession, server.DisplayName, why);
+            }
 
-                LeftHere(server, link, playSession, why, mayHere);
+            if (attempt >= Waits.Length)
+            {
+                // Jellyfin here can write the playlist with no ffmpeg, and each segment asks the source again.
+                _health.Failed(server.Key);
+                Trouble(server, playSession, why);
                 return null;
             }
 
@@ -292,9 +285,19 @@ public sealed class LinkTranscoder
     /// <summary>Opens a segment on the source that gave the playlist, or forgets the play and returns null.</summary>
     private async Task<IActionResult?> SegmentAsync(ActionExecutingContext context, string play, string playSession, Guid versionId, LinkEntry link, Guid userId)
     {
-        if (!_plays.TryGet(play, out var route))
+        if (_here.TryGet(play, out _))
         {
             return null;
+        }
+
+        // A segment whose playlist did not come from the source is asked of it all the same.
+        if (!_plays.TryGet(play, out var route))
+        {
+            (_, route) = SourceOf(link, userId);
+            if (!_access.AllowsTranscoding(route.ServerKey))
+            {
+                return null;
+            }
         }
 
         if (HasEnded(playSession))
@@ -329,7 +332,7 @@ public sealed class LinkTranscoder
                 if (_waiting.TryGet(playSession, out var since))
                 {
                     _waiting.Remove(playSession);
-                    _logger.LogInformation("Zooid transcode {Play}: the first part came from '{Server}', {Ms} ms after the player asked", LinkTranscodes.NameOf(playSession), FormatUtilities.SanitizeForLog(server.DisplayName), (long)Stopwatch.GetElapsedTime(since).TotalMilliseconds);
+                    _logger.LogInformation("Zooid transcode {Play}: '{Server}' transcodes ({Ms} ms)", LinkTranscodes.NameOf(playSession), FormatUtilities.SanitizeForLog(server.DisplayName), (long)Stopwatch.GetElapsedTime(since).TotalMilliseconds);
                 }
 
                 http.Response.RegisterForDispose(response);
@@ -351,17 +354,18 @@ public sealed class LinkTranscoder
             {
                 response.Dispose();
                 client.Dispose();
-                return Later(server, link, playSession, status.ToString(CultureInfo.InvariantCulture), http);
+                return Later(server, playSession, Answered(status, null), http);
             }
 
-            LeftHere(server, link, playSession, status.ToString(CultureInfo.InvariantCulture), mayHere);
+            Here(play, link, playSession, server.DisplayName, Answered(status, null));
         }
         catch (Exception ex) when (!http.RequestAborted.IsCancellationRequested)
         {
             _health.Failed(server.Key);
             response?.Dispose();
             client.Dispose();
-            return Later(server, link, playSession, ex.Message, http);
+            _logger.LogDebug(ex, "No transcode segment from '{Server}'", FormatUtilities.SanitizeForLog(server.DisplayName));
+            return Later(server, playSession, "did not answer", http);
         }
         catch
         {
@@ -411,18 +415,36 @@ public sealed class LinkTranscoder
     private static bool Unreached(int status)
         => status is StatusCodes.Status502BadGateway or StatusCodes.Status503ServiceUnavailable or StatusCodes.Status504GatewayTimeout;
 
-    /// <summary>Tells the player to ask for a segment again, and leaves the play with its source.</summary>
-    private StatusCodeResult Later(SourceServer server, LinkEntry link, string playSession, string why, HttpContext http)
+    /// <summary>The server that transcodes a link for a user, and the item there. A holder has no library to transcode from, so the link's own server is named in its place.</summary>
+    private (SourceServer? Server, LinkRoute Route) SourceOf(LinkEntry link, Guid userId)
     {
-        _logger.LogWarning(
-            "Zooid transcode {Play}: '{Server}' could not send a part of {Path}, and the player may ask again: {Reason}",
-            LinkTranscodes.NameOf(playSession),
-            FormatUtilities.SanitizeForLog(server.DisplayName),
-            FormatUtilities.SanitizeForLog(link.LinkPath),
-            FormatUtilities.SanitizeForLog(why, 300));
+        var route = LinkFallback.ReportedTo(link, _grants.RouteFor(link.LinkId, userId));
+        return (ServerFor(route), route);
+    }
+
+    /// <summary>Tells the player to ask for a segment again, and leaves the play with its source.</summary>
+    private StatusCodeResult Later(SourceServer server, string playSession, string why, HttpContext http)
+    {
+        Trouble(server, playSession, why);
         http.Response.Headers.RetryAfter = "1";
         return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
     }
+
+    private void Trouble(SourceServer server, string playSession, string why)
+        => _logger.LogWarning("Zooid transcode {Play}: '{Server}' {Reason}, asking again", LinkTranscodes.NameOf(playSession), FormatUtilities.SanitizeForLog(server.DisplayName), why);
+
+    /// <summary>Leaves a play to this server's own transcode, and says why in the log.</summary>
+    private IActionResult? Here(string play, LinkEntry link, string playSession, string? serverName, string why)
+    {
+        _here.Set(play, true);
+        _logger.LogWarning("Zooid transcode {Play}: this server transcodes {File}, since '{Server}' {Reason}", LinkTranscodes.NameOf(playSession), FileOf(link), FormatUtilities.SanitizeForLog(serverName), why);
+        return null;
+    }
+
+    private static string Answered(int status, string? body)
+        => FormatUtilities.SanitizeForLog(string.IsNullOrEmpty(body) ? $"answered {status}" : $"answered {status} ({ReasonText.English(ReasonText.FromBody(body, 100))})", 140);
+
+    private static string FileOf(LinkEntry link) => FormatUtilities.SanitizeForLog(Path.GetFileNameWithoutExtension(link.LinkPath), 120);
 
     /// <summary>
     /// What shapes the transcode, with each track named by its place inside the file, or null when it needs a track only this server has.
@@ -454,10 +476,21 @@ public sealed class LinkTranscoder
                 continue;
             }
 
-            // A subtitle file beside the link is sent from here on its own, unless it must be drawn into the picture.
-            if (name != "SubtitleStreamIndex" || Is("SubtitleMethod", "Encode") || Is("AlwaysBurnInSubtitleWhenTranscoding", "true"))
+            if (name != "SubtitleStreamIndex")
             {
                 return null;
+            }
+
+            // A subtitle file beside the link is sent from here on its own. One drawn into the picture is named to the source, which holds it too.
+            if (Is("SubtitleMethod", "Encode") || Is("AlwaysBurnInSubtitleWhenTranscoding", "true"))
+            {
+                if (LinkTracks.NameBeside(streams, index) is not { } beside)
+                {
+                    return null;
+                }
+
+                values[name] = beside;
+                continue;
             }
 
             values.Remove("SubtitleStreamIndex");
@@ -499,14 +532,4 @@ public sealed class LinkTranscoder
     /// <summary>The server entry a route names, while it is configured and on.</summary>
     private SourceServer? ServerFor(LinkRoute route)
         => _configManager.Configuration.FindServer(route.ServerKey) is { IsEnabled: true, IsConfigured: true } server ? server : null;
-
-    /// <summary>Logs why a play is not transcoded by its source.</summary>
-    private void LeftHere(SourceServer server, LinkEntry link, string playSession, string why, bool mayHere)
-        => _logger.LogWarning(
-            "Zooid transcode {Play}: '{Server}' could not transcode {Path}, so {Outcome}: {Reason}",
-            LinkTranscodes.NameOf(playSession),
-            FormatUtilities.SanitizeForLog(server.DisplayName),
-            FormatUtilities.SanitizeForLog(link.LinkPath),
-            mayHere ? "this server transcodes it" : "it may not play, since its user may not transcode here",
-            FormatUtilities.SanitizeForLog(why, 300));
 }

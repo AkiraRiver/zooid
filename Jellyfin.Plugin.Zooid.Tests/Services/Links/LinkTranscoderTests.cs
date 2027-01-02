@@ -118,7 +118,7 @@ public sealed class LinkTranscoderTests : IDisposable
     /// <param name="query">The player's query.</param>
     [Theory]
     [InlineData(false, Player)]
-    [InlineData(true, "?VideoCodec=h264")]
+    [InlineData(true, "?VideoCodec=h264&AudioStreamIndex=1")]
     public async Task AnswerAsync_CannotHandOver_IsLeftHere(bool offered, string query)
     {
         _offered = offered;
@@ -190,7 +190,25 @@ public sealed class LinkTranscoderTests : IDisposable
     }
 
     /// <summary>
-    /// A subtitle or audio track inside the file goes to the source, a subtitle file beside the link is left out, and one that must be burned in is left to this server.
+    /// Segments come from the source even when it gave no playlist, or the player named no play session.
+    /// True: a source that was away as a film started still transcodes it, and this server never does.
+    /// False: one failed request would leave the whole film to this server.
+    /// </summary>
+    /// <param name="query">The player's query.</param>
+    [Theory]
+    [InlineData(Player)]
+    [InlineData("?DeviceId=tv&VideoCodec=h264&AudioStreamIndex=1")]
+    public async Task AnswerAsync_NoPlaylistFromTheSource_SegmentsStillAre(string query)
+    {
+        _source = _ => new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("<html>") };
+        Assert.Null(await Ask(LinkTranscodes.PlaylistAction, query));
+
+        _source = _ => Bytes("segment");
+        Assert.IsType<LinkRelayResult>(await Ask(LinkTranscodes.SegmentAction, query));
+    }
+
+    /// <summary>
+    /// A subtitle or audio track inside the file goes to the source, a subtitle file beside the link is left out unless it must be burned in, and an audio file beside it is left to this server.
     /// True: the picture carries the subtitles the viewer picked.
     /// False: the source would burn in another track, or none.
     /// </summary>
@@ -201,11 +219,12 @@ public sealed class LinkTranscoderTests : IDisposable
     [InlineData("&SubtitleStreamIndex=2&SubtitleMethod=Encode", true, true)]
     [InlineData("&SubtitleStreamIndex=-1", true, true)]
     [InlineData("&SubtitleStreamIndex=3&SubtitleMethod=External", true, false)]
-    [InlineData("&SubtitleStreamIndex=3&SubtitleMethod=Encode", false, false)]
-    [InlineData("&SubtitleStreamIndex=3&AlwaysBurnInSubtitleWhenTranscoding=true", false, false)]
+    [InlineData("&SubtitleStreamIndex=3&SubtitleMethod=Encode", true, true)]
+    [InlineData("&SubtitleStreamIndex=3&AlwaysBurnInSubtitleWhenTranscoding=true", true, true)]
+    [InlineData("&AudioStreamIndex=3", false, false)]
     public async Task AnswerAsync_Tracks_AreTheSourcesOwn(string tracks, bool handedOver, bool named)
     {
-        var answer = await Ask(LinkTranscodes.PlaylistAction, Player + tracks);
+        var answer = await Ask(LinkTranscodes.PlaylistAction, (tracks.Contains("Audio", StringComparison.Ordinal) ? Player.Replace("&AudioStreamIndex=1", string.Empty, StringComparison.Ordinal) : Player) + tracks);
 
         Assert.Equal((handedOver, handedOver ? 1 : 0), (answer is not null, _asked.Count));
         Assert.Equal(named, _asked.Any(path => path.Contains("SubtitleStreamIndex", StringComparison.OrdinalIgnoreCase)));

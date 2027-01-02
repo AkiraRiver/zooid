@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -116,7 +117,7 @@ public sealed class LinkTrackReader
         {
             // The source is up and still reading the film from its disk, so a read across the network here would only take longer.
             client.Dispose();
-            _logger.LogWarning("'{Server}' is still taking a track out of {Path}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(link.LinkPath));
+            _logger.LogWarning("Zooid track: '{Server}' is still reading {Path}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(link.LinkPath));
             return new StatusCodeResult(StatusCodes.Status504GatewayTimeout);
         }
         catch (Exception ex)
@@ -170,8 +171,8 @@ public sealed class LinkTrackReader
     /// <summary>Logs that Jellyfin here reads a track after its source could not send it.</summary>
     private void LeftHere(string serverName, LinkEntry link, string why)
         => _logger.LogWarning(
-            "'{Server}' could not send a track of {Path}, so this server reads it out of the file: {Reason}",
+            "Zooid track: this server reads {Path}, since '{Server}' failed ({Reason})",
+            FormatUtilities.SanitizeForLog(Path.GetFileNameWithoutExtension(link.LinkPath), 120),
             FormatUtilities.SanitizeForLog(serverName),
-            FormatUtilities.SanitizeForLog(link.LinkPath),
-            FormatUtilities.SanitizeForLog(why, 300));
+            FormatUtilities.SanitizeForLog(why, 100));
 }

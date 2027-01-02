@@ -106,9 +106,8 @@ A short failure of the source does not move the play. The linking server asks ag
 
 The linking server transcodes the play itself, as it does with the switch off, in the cases below. It does so only for a viewer who may transcode video on it.
 
-* The file is in the link cache.
-* The source refuses the transcode, its ffmpeg fails, or it cannot be reached as the play starts. The linking server's log says why.
-* A subtitle file beside the link must be burned in, since the source may not have it. Subtitles inside the file are burned in on the source.
+* The source refuses the transcode, or its ffmpeg fails. The linking server's log says why.
+* A subtitle file beside the link must be burned in, and the source has none like it.
 * The player asks for one continuous transcoded file rather than HLS.
 
 ## Compatibility Mode
@@ -423,12 +422,15 @@ The link cache logs why a file was not cached:
 
 Both servers log each transcode of a link under one name. Open **Dashboard > Logs**, take the newest `log_` file on each server, and search for `Zooid transcode`. The word after it is the play, such as `Zooid transcode 1a2b3c4d`, and is the same on both servers.
 
-| Server | A play that works logs |
-| :--- | :--- |
-| The linking server | What the player needs and why, that the source transcodes it, how long the first part took, and that the player stopped |
-| The source | Which server asks for which item, that ffmpeg runs, and that it ended |
+| Server | Line | Meaning |
+| :--- | :--- | :--- |
+| Linking | `asking`, then `transcodes` | It works, and the source does it |
+| Linking | `this server transcodes` | The reason follows |
+| Linking | `asking again` | The source or its proxy did not answer |
+| Source | `asked by`, then `started` | It works |
+| Source | `refused` or `failed` | The reason follows, or is in the newest `FFmpeg` log |
 
-A warning names the server and the reason. When the source has no line for a play, the request never reached it, so look at its address and any proxy in front of it. When the source says ffmpeg failed, its newest `FFmpeg` log says why.
+When the source has no line for a play, the request never reached it, so look at its address and any proxy in front of it.
 
 ## Limitations
 

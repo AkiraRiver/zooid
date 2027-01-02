@@ -298,8 +298,8 @@ public sealed class LinkPlaybackReporter : BackgroundService
 
             var viewer = sessionKey + "|" + link.LinkId;
 
-            // Playback from the link cache is this server's alone, so it is not reported.
-            if (PlaysLocally(kind, viewer, () => _cache?.Holds(link.LinkId) == true))
+            // Playback from the link cache is this server's alone, so it is not reported unless the source transcodes it.
+            if (PlaysLocally(kind, viewer, () => _cache?.Holds(link.LinkId) == true && _transcoder?.ShownFor(e.PlaySessionId) is null))
             {
                 return;
             }

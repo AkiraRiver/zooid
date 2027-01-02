@@ -284,10 +284,10 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             }
             else if (controller is "Videos" && context.ActionDescriptor is ControllerActionDescriptor { ActionName: "GetVideoStream" or "GetVideoStreamByContainer" })
             {
-                _logger.LogInformation(
-                    "Zooid transcode {Play}: the player asked for {Path} as one continuous stream and not HLS, which only this server can make, so this server's own ffmpeg runs",
+                _logger.LogWarning(
+                    "Zooid transcode {Play}: this server transcodes {File}, since the player did not ask for HLS",
                     LinkTranscodes.NameOf(context.HttpContext.Request.Query["PlaySessionId"]),
-                    FormatUtilities.SanitizeForLog(links[0].Link.LinkPath));
+                    FormatUtilities.SanitizeForLog(Path.GetFileNameWithoutExtension(links[0].Link.LinkPath), 120));
             }
 
             // A source sends its own subtitles and fonts, since taking one out here reads the whole film across the network.
@@ -357,10 +357,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 {
                     foreach (var source in played.Where(s => s is not null && TranscodedByItsSource(s, viewer)))
                     {
-                        if (offer.Apply(source, answer.PlaySessionId, context.HttpContext, _services!, _logger))
-                        {
-                            _logger.LogInformation("Zooid transcode {Play}: this user may not transcode here, so the player is sent to the source's transcode", LinkTranscodes.NameOf(answer.PlaySessionId));
-                        }
+                        offer.Apply(source, answer.PlaySessionId, context.HttpContext, _services!, _logger);
                     }
                 }
 

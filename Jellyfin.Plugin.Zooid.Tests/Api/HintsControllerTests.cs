@@ -196,7 +196,7 @@ public sealed class HintsControllerTests : IDisposable
 
         var result = Assert.IsType<PeerSpeedResult>(Assert.IsType<OkObjectResult>(answer.Result).Value);
         Assert.Equal(404, result.Status);
-        Assert.Equal(connected, result.Message.Contains("without the speed test", StringComparison.Ordinal));
+        Assert.Equal(connected, result.Message.Contains("Update Zooid on", StringComparison.Ordinal));
         Assert.Equal(connected ? 1 : 0, _harness.Clients.Created.Count);
     }
 

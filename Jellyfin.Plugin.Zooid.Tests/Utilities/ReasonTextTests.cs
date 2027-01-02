@@ -110,6 +110,7 @@ public sealed class ReasonTextTests
         Assert.Equal("The pool cache's storage is offline.", ReasonText.English(ReasonText.FromBody(json)));
         Assert.Equal("plain refusal", ReasonText.English(ReasonText.FromBody("  plain refusal ")));
         Assert.Equal("No detail", ReasonText.English(ReasonText.FromBody(" ")));
+        Assert.Equal("No detail", ReasonText.English(ReasonText.FromBody("<!DOCTYPE html><html><head><style>body{}</style></head></html>")));
         Assert.Equal("No detail", ReasonText.English(ReasonText.FromBody(null)));
     }
 

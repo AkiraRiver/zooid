@@ -84,7 +84,13 @@ public static class ReasonText
             return Of(TranslationKeys.ReasonNoDetail);
         }
 
+        // A proxy's error page says nothing its status does not.
         var text = body.Trim();
+        if (text[0] == '<')
+        {
+            return Of(TranslationKeys.ReasonNoDetail);
+        }
+
         if (text.Length > 1 && text[0] == '"')
         {
             try

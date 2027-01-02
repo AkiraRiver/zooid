@@ -54,8 +54,8 @@ public sealed class PeerSpeedTestTests
     /// <param name="status">The result's status.</param>
     /// <param name="message">The result's message.</param>
     [Theory]
-    [InlineData(404, 404, "Friend runs a Zooid without the speed test.")]
-    [InlineData(429, 429, "A test of this connection is already running.")]
+    [InlineData(404, 404, "Update Zooid on Friend.")]
+    [InlineData(429, 429, "Already testing.")]
     [InlineData(0, 502, "Friend could not be reached.")]
     public async Task RunAsync_CannotMeasure_SaysWhy(int answer, int status, string message)
     {
