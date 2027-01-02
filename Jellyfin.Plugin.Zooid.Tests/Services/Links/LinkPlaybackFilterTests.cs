@@ -321,6 +321,23 @@ public sealed class LinkPlaybackFilterTests
     }
 
     /// <summary>
+    /// An item's page names the link's own file, and never the address in it.
+    /// True: an admin reads which file a title is, as for any other file.
+    /// False: the media info would show a format and a size with no file, or show the link's secret.
+    /// </summary>
+    [Fact]
+    public async Task OnResultExecutionAsync_ItemPage_NamesTheLinksFile()
+    {
+        var registry = new LinkFakeRegistry().Add(new LinkEntry(LinkPath, "/media/Film.mkv", "aaaa", "a", 1));
+        var source = new MediaSourceInfo { Id = _movie.Id.ToString("N"), Path = LinkUrl, Protocol = MediaProtocol.Http, IsRemote = true };
+        var filter = new LinkPlaybackFilter(_library, registry, _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance);
+
+        await RunResult(filter, new ObjectResult(new BaseItemDto { MediaSources = new[] { source } }));
+
+        Assert.Equal((LinkPath, MediaProtocol.File, false), (source.Path, source.Protocol, source.IsRemote));
+    }
+
+    /// <summary>
     /// A lazily built list of items is made concrete, so the cleared addresses are the ones written out.
     /// True: the response that leaves the server is the one the filter cleaned.
     /// False: the list would be built again when written, with every link address back in it.

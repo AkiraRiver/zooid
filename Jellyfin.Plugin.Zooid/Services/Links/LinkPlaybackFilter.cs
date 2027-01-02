@@ -390,7 +390,9 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
                     source.IsRemote = false;
                     source.Protocol = MediaProtocol.File;
-                    source.Path = null;
+
+                    // The address holds a secret. A page about the item names the link's own file in its place, and a player is given no file to open.
+                    source.Path = value is PlaybackInfoResponse ? null : LinkOf(source)?.LinkPath;
                 }
 
                 // Each link's images are a query of their own, so a page of titles looks them up only when its app asked for them.
@@ -443,12 +445,11 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     }
 
     /// <summary>The size of the file a link's media source stands in for, or null when this server has not recorded it.</summary>
-    private long? LinkedSize(MediaSourceInfo source)
-        => Guid.TryParse(source.Id, out var id)
-            && _libraryManager.GetItemById(id)?.Path is { } path
-            && _links.Find(path) is { Size: > 0 } link
-                ? link.Size
-                : null;
+    private long? LinkedSize(MediaSourceInfo source) => LinkOf(source) is { Size: > 0 } link ? link.Size : null;
+
+    /// <summary>The link a media source plays, or null when it is none.</summary>
+    private LinkEntry? LinkOf(MediaSourceInfo source)
+        => Guid.TryParse(source.Id, out var id) && _libraryManager.GetItemById(id)?.Path is { } path ? _links.Find(path) : null;
 
     /// <summary>
     /// Lists the trickplay images a link took from its source, since Jellyfin leaves trickplay out of an
