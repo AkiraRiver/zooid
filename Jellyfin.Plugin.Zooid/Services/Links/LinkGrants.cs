@@ -294,6 +294,34 @@ public sealed class LinkGrants
         }
     }
 
+    /// <summary>Counts the links somebody may read now, and forgets the grants that ran out.</summary>
+    /// <returns>The number of links.</returns>
+    public int Count()
+    {
+        lock (_lock)
+        {
+            foreach (var (linkId, users) in _grants.ToList())
+            {
+                foreach (var ended in users.Where(p => p.Value.Open <= 0 && !Live(p.Value)).Select(p => p.Key).ToList())
+                {
+                    users.Remove(ended);
+                }
+
+                if (users.Count == 0)
+                {
+                    _grants.Remove(linkId);
+                }
+            }
+
+            foreach (var ended in _sessions.Where(p => !LiveFor(p.Value.LinkId, p.Value.UserId)).Select(p => p.Key).ToList())
+            {
+                _sessions.Remove(ended);
+            }
+
+            return _grants.Count;
+        }
+    }
+
     /// <summary>Returns the grants of one link, making an empty set when it has none.</summary>
     private Dictionary<Guid, Entry> UsersOf(string linkId)
     {

@@ -73,6 +73,9 @@ public sealed class TableLinkRegistry : ILinkRegistry
     /// <inheritdoc />
     public void Invalidate() => _snapshot = null;
 
+    /// <summary>Gets the links in memory now.</summary>
+    public int Loaded => _snapshot?.ByLinkPath.Count ?? 0;
+
     /// <summary>
     /// Returns the links by path, reading the table again under a lock when it has changed, so readers of a fresh snapshot never wait on the database.
     /// </summary>

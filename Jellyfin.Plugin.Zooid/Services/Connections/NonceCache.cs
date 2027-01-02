@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
+using System.Threading;
 using Jellyfin.Plugin.Zooid.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Siphonophore.Stolon;
@@ -20,6 +22,7 @@ public sealed class NonceCache
 
     private readonly ConcurrentDictionary<string, ExpiringMap<string, byte>> _seen = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
+    private long _taken;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NonceCache"/> class.
@@ -41,6 +44,13 @@ public sealed class NonceCache
     {
         ArgumentException.ThrowIfNullOrEmpty(sender);
         ArgumentException.ThrowIfNullOrEmpty(nonce);
+        Interlocked.Increment(ref _taken);
         return _seen.GetOrAdd(sender, _ => new ExpiringMap<string, byte>(MaxPerSender, Window + Window, _time, StringComparer.Ordinal)).TryAdd(nonce, 0);
     }
+
+    /// <summary>Gets the signed requests checked since the server started.</summary>
+    public long Taken => Interlocked.Read(ref _taken);
+
+    /// <summary>Gets the nonces held, once those past their window are dropped.</summary>
+    public int Count => _seen.Values.Sum(nonces => nonces.Count);
 }

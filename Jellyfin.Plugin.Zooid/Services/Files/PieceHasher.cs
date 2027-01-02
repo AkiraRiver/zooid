@@ -25,6 +25,9 @@ public sealed class PieceHasher : BackgroundService
     private readonly ConcurrentDictionary<string, byte> _queued = new(StringComparer.Ordinal);
     private readonly Func<Stream, CancellationToken, Task<PieceList>> _hash;
 
+    /// <summary>Gets the files that wait to be hashed.</summary>
+    public int Waiting => _queued.Count;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="PieceHasher"/> class.
     /// </summary>

@@ -140,4 +140,20 @@ While a connection may link to this one, the page also charts **Link streams**. 
 
 Each one asks first in a dialog that names what it resets, and none can be undone. After a reset, the next scan starts over.
 
+### Memory and Processor Use in the Logs
+
+Every ten minutes, and at once when memory jumps by 256 MB, Zooid logs two lines. Open **Dashboard > Logs** and search for `Zooid usage`.
+
+| Part | Meaning |
+| :--- | :--- |
+| `Jellyfin` | The memory of the whole Jellyfin process, with every plugin. `.NET` is the part .NET holds |
+| `allocated` | The memory .NET handed out each minute. A high number with nothing playing means something works in the background |
+| `server` | The machine's memory in use, without the file cache |
+| `ffmpeg`, `tasks` | What runs beside the plays |
+| `Zooid` | The requests to and from other servers since the last line, and what Zooid holds in memory |
+
+.NET does not count memory for each plugin. When `Jellyfin` climbs while the `Zooid` line stays the same, the cause is likely elsewhere, and `tasks` is the first place to look.
+
+After five minutes with nothing playing, transcoding, or running as a task, Zooid has Jellyfin give back the memory it no longer uses, and logs how much. When little comes back, the rest is still in use, and Zooid tries again after an hour.
+
 Next: [Sync Types](SyncTypes.md).

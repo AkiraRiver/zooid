@@ -97,6 +97,9 @@ public sealed class LinkTranscoder
         _logger = logger;
     }
 
+    /// <summary>Gets the plays remembered as transcoded by their source.</summary>
+    public int Remembered => _plays.Count;
+
     /// <summary>Gets how long a play is remembered after its last segment, so one paused for hours goes on from the same source.</summary>
     public static TimeSpan PlayLife { get; } = TimeSpan.FromHours(12);
 

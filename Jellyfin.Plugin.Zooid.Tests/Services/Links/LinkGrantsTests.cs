@@ -410,4 +410,25 @@ public sealed class LinkGrantsTests
     }
 
     private LinkGrants Grants() => new(() => _now);
+
+    /// <summary>
+    /// Counting the grants forgets those that ran out, and keeps one whose stream is still open.
+    /// True: links only looked at do not stay in memory until the server restarts.
+    /// False: the grants would grow with every link opened, or a long film would lose its own.
+    /// </summary>
+    [Fact]
+    public void Count_ForgetsWhatRanOut()
+    {
+        var now = new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+        var grants = new LinkGrants(() => now);
+        var user = Guid.NewGuid();
+        grants.Grant("looked", user);
+        grants.Grant("playing", user);
+        using var open = grants.Hold("playing", user);
+        Assert.Equal(2, grants.Count());
+
+        now = now.AddHours(2);
+
+        Assert.Equal(1, grants.Count());
+    }
 }

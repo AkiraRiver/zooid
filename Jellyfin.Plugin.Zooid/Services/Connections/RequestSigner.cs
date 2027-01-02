@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using Jellyfin.Plugin.Zooid.Services;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,7 @@ public sealed class RequestSigner
     private readonly PairKeyCache _keys;
     private readonly ClockOffsets _clocks;
     private readonly TimeProvider _time;
+    private long _signed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RequestSigner"/> class.
@@ -39,6 +41,9 @@ public sealed class RequestSigner
         _clocks = clocks;
         _time = time;
     }
+
+    /// <summary>Gets the requests signed since the server started.</summary>
+    public long Signed => Interlocked.Read(ref _signed);
 
     /// <summary>
     /// Signs a request, replacing any signature headers it already has.
@@ -68,6 +73,7 @@ public sealed class RequestSigner
         Set(headers, RequestSignature.NonceHeader, nonce);
         Set(headers, RequestSignature.TimeHeader, time.ToString(CultureInfo.InvariantCulture));
         Set(headers, RequestSignature.SignatureHeader, RequestSignature.Sign(key, RequestSignature.CanonicalRequest(parts)));
+        Interlocked.Increment(ref _signed);
         return nonce;
     }
 
