@@ -304,7 +304,7 @@ main() {
     "targetAbi": "$target_abi",
     "timestamp": "$meta_timestamp",
     "status": "Active",
-    "autoUpdate": true,
+    "autoUpdate": false,
     "imagePath": "Logo.png",
     "assemblies": [
 $assemblies_json
